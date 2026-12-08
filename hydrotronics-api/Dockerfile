@@ -1,19 +1,16 @@
-#See https://aka.ms/customizecontainer to learn how to customize your debug container and how Visual Studio uses this Dockerfile to build your images for faster debugging.
-
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS base
-USER app
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS base
 WORKDIR /app
-EXPOSE 8080
-EXPOSE 8081
-EXPOSE 80
+EXPOSE 5080
+ENV ASPNETCORE_URLS=http://0.0.0.0:5080
+ENV Garden__DatabasePath=/app/data/hydrotronics-garden.db
 
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 COPY ["hydrotronics-api/hydrotronics-api.csproj", "hydrotronics-api/"]
 RUN dotnet restore "./hydrotronics-api/hydrotronics-api.csproj"
 COPY . .
-WORKDIR "/src/hydrotronics-api"
+WORKDIR /src/hydrotronics-api
 RUN dotnet build "./hydrotronics-api.csproj" -c $BUILD_CONFIGURATION -o /app/build
 
 FROM build AS publish
@@ -23,4 +20,7 @@ RUN dotnet publish "./hydrotronics-api.csproj" -c $BUILD_CONFIGURATION -o /app/p
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
+USER root
+RUN mkdir -p /app/data && chown -R app:app /app/data
+USER app
 ENTRYPOINT ["dotnet", "hydrotronics-api.dll"]
