@@ -1,6 +1,20 @@
-@hydrotronics_api_HostAddress = http://localhost:5000
+@host = http://127.0.0.1:5080
 
-GET {{hydrotronics_api_HostAddress}}/test/
-Accept: application/json
+GET {{host}}/garden
 
 ###
+
+POST {{host}}/garden/levels/base/water
+
+###
+
+POST {{host}}/garden/pump/stop
+
+###
+
+POST {{host}}/garden/levels/mid/light
+Content-Type: application/json
+
+{
+  "on": true
+}

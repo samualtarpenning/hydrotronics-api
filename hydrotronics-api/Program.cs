@@ -1,73 +1,48 @@
-
-
-using GardenApi.Models;
-using GardenApi.services;
-using hydrotronics_api;
-using hydrotronics_api.Services;
-using Quartz;
-
-using static hydrotronics_api.Services.SensorService;
-using System.Net;
+using System.Text.Json;
+using HydrotronicsApi.Data;
+using HydrotronicsApi.Garden;
+using HydrotronicsApi.Mqtt;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
-/*builder.WebHost.ConfigureKestrel(options =>
+
+builder.Services.Configure<GardenOptions>(builder.Configuration.GetSection(GardenOptions.Section));
+builder.Services.Configure<MqttOptions>(builder.Configuration.GetSection(MqttOptions.Section));
+
+builder.Services.AddSingleton(sp =>
 {
-    options.Listen(IPAddress.Any, 5000); // Listen on any IP address
+    var env = sp.GetRequiredService<IHostEnvironment>();
+    var options = sp.GetRequiredService<IOptions<GardenOptions>>().Value;
+    var path = GardenPaths.Resolve(env.ContentRootPath, options.DatabasePath);
+    return new GardenEngine(options, path);
+});
+builder.Services.AddHostedService<GardenSimulationService>();
+builder.Services.AddSingleton<MqttGardenClient>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<MqttGardenClient>());
+
+builder.Services.AddControllers().AddJsonOptions(options =>
+{
+    options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+    options.JsonSerializerOptions.PropertyNameCaseInsensitive = true;
+    options.JsonSerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.Never;
 });
 
-builder.WebHost.UseUrls("http://*:5000");*/
-// add dup back if not r
-// Add services to the container.
-builder.Services.Configure<GardenDatabaseSettings>(
-    builder.Configuration.GetSection("garden-db"));
-builder.Services.AddSingleton<DeviceService>();
-builder.Services.AddSingleton<SensorService>();
-builder.Services.AddSingleton<SettingsService>();
-
-
-builder.Services.AddQuartz(q =>
+if (!builder.Environment.IsEnvironment("Testing"))
 {
-    q.UseMicrosoftDependencyInjectionJobFactory(); 
-
-    q.ScheduleJob<LogTemperatureJob>(trigger => trigger
-       .WithIdentity("LogTemperatureTrigger")
-       .StartNow()
-       .WithCronSchedule("0 0 * * * ?")  
-   );
-    q.ScheduleJob<PollTemperatureJob>(trigger => trigger
-        .WithIdentity("PollTemperatureTrigger")
-        .StartNow()
-        .WithSimpleSchedule(x => x.WithIntervalInSeconds(45).RepeatForever())
-    );
-});
-
-// Add the Quartz hosted service (which runs the jobs)
-builder.Services.AddQuartzHostedService(q => q.WaitForJobsToComplete = true);
-
-// Register Quartz scheduler
-
-builder.Services.AddControllers();
-// Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
-builder.Services.AddSignalR();
-var app = builder.Build();
-app.UseCors(x => x
-      .AllowAnyMethod()
-      .AllowAnyHeader()
-      .SetIsOriginAllowed(origin => true)
-      .AllowCredentials());
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
-{
-    app.UseSwagger();
-    app.UseSwaggerUI();
+    var urls = builder.Configuration["urls"];
+    if (string.IsNullOrWhiteSpace(urls))
+        builder.WebHost.UseUrls("http://0.0.0.0:5080");
 }
-SQLitePCL.Batteries.Init();
-app.UseHttpsRedirection();
-app.MapHub<DeviceHub>("/deviceHub");
+
+var app = builder.Build();
+
+var startupLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("HydrotronicsApi");
+var engine = app.Services.GetRequiredService<GardenEngine>();
+startupLogger.LogInformation(
+    "Garden API ready for the kiosk on port 5080. Database {DatabasePath}.",
+    engine.DatabasePath);
+
 app.MapControllers();
-
-
 app.Run();
 
+public partial class Program;
