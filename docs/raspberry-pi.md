@@ -10,6 +10,8 @@ Publish the API for **linux-arm64**. Pi 5-only readings are null on this board: 
 
 The Pi 4 has no battery-backed clock. This service treats time as trusted only when systemd timesync says the clock is synchronized (`Hydrotronics:TimeTrust` defaults to `auto`; `Hydroponics:TimeTrust` is still read when the new value is absent). After a power cut with no internet, time stays untrusted: lights hold their last state, and the fan, exhaust, and pump stay off until NTP syncs. There is no DS3231 on this board.
 
+`sudo bash deploy/install-updater.sh` installs `/usr/local/bin/hydrotronics-time` and allows `samual` and the `hydro` service user to run only that program with sudo. It enables `systemd-timesyncd` when chrony has not replaced it, so the Pi keeps the last timestamp in `/var/lib/systemd/timesync/clock` and syncs on boot. `hydrotronics-time-sync.timer` runs `ensure-sync` 30 seconds after boot and then hourly. The API also retries every two minutes while NTP is on but not synced, and pushes `TimeUpdated` when the clock recovers. A manual clock (`NTP=no`) is left alone. `GET` and `PUT /api/system/time` are the UI's clock.
+
 ## Publish
 
 Do not switch on invariant globalization. Schedules use the `America/Chicago` time zone, and that needs the operating system's time-zone data.

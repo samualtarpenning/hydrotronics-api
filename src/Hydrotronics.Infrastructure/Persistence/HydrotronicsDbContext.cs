@@ -191,6 +191,8 @@ public sealed class HydrotronicsDbContext(DbContextOptions<HydrotronicsDbContext
             entity.Property(x => x.ActiveStageKey).HasMaxLength(64);
             entity.Property(x => x.TimeZoneId).HasMaxLength(64);
             entity.Property(x => x.ProfileSchemaVersion).HasMaxLength(64);
+            entity.Property(x => x.NtpEnabled);
+            entity.Property(x => x.ManualUtcOffsetTicks);
         });
 
         modelBuilder.Entity<SystemDocument>(entity =>

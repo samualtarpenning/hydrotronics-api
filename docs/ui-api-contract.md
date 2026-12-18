@@ -22,7 +22,7 @@ Inventory `state` uses `notInstalled`, `noData`, `offline`, `fault`, and `ok`. I
 
 ## SignalR `/hubs/live`
 
-The event names are unchanged. Each payload is the same JSON object as the REST DTO named here. Later events `LatchesUpdated` and `RestartRecorded` are additions; they do not replace the six original names. The server sends a keep-alive every 15 seconds, waits 60 seconds before dropping a quiet client, and allows 30 seconds for the handshake. Set the client server timeout to at least 60 seconds so a brief LAN or GC pause does not reconnect with `Server timeout (30000.00ms)`. `ReadingsReceived` is emitted for every stored poll, including a repeated value, including across local midnight.
+Each payload is the same JSON object as the REST DTO named here. Later events `LatchesUpdated`, `RestartRecorded`, and `TimeUpdated` are additions; they do not replace the six original names. The server sends a keep-alive every 15 seconds, waits 60 seconds before dropping a quiet client, and allows 30 seconds for the handshake. Set the client server timeout to at least 60 seconds so a brief LAN or GC pause does not reconnect with `Server timeout (30000.00ms)`. `ReadingsReceived` is emitted for every stored poll, including a repeated value, including across local midnight.
 
 | Event | Payload |
 | --- | --- |
@@ -34,6 +34,7 @@ The event names are unchanged. Each payload is the same JSON object as the REST 
 | `SystemStatusUpdated` | The `GET /api/system/status` body |
 | `LatchesUpdated` | `Latch[]` |
 | `RestartRecorded` | One restart-log row |
+| `TimeUpdated` | The `GET /api/system/time` body |
 
 `Reading`: `deviceId` guid or null, `metric` string, `value` number or null, `unit` string, `recordedAt` timestamp or null, `quality` `valid` or `sensorFault`, `derived` bool.
 
@@ -104,7 +105,7 @@ A manual override does not suppress `AlertRaised`. A safety latch still forces t
 
 `startup.state` is `starting`, `held`, or `normal`. `starting` means an installed canopy sensor has never reported. The title is `Starting up`, which is the text to show on its own. The detail stays `The first temperature and humidity samples have not arrived.` `held` means a latch or the pump max-run latch is holding the pump. The title is `Pump held off`. `heldReason` and `detail` are `Pump held off: leak`, `Pump held off: max run time`, or, for the low-low cutoff, `Pump held off: reservoir low` only when a reservoir-level sensor is installed and enabled. With no reservoir sensor the low-low text is `Pump held off: low-low cutoff`. The startup object does not list devices. `actuators` on this response is only Lights, Irrigation pump, Circulation fan, and Exhaust fan.
 
-`overallStatus` is `ok`, `warning`, or `critical`. `banner` is null or `{ severity, title, detail, moreCount, alertId }` with severity `critical`, `warning`, `fault`, or `maintenance`. The same body also includes `mode` (the server mode, `Simulated` in development), `activeStageName`, `stageShortName`, `latches`, `devices`, `readings`, `parameters`, and `activeAlerts`.
+`overallStatus` is `ok`, `warning`, or `critical`. `banner` is null or `{ severity, title, detail, moreCount, alertId }` with severity `critical`, `warning`, `fault`, or `maintenance`. The same body also includes `mode` (the server mode, `Simulated` in development), `activeStageName`, `stageShortName`, `latches`, `devices`, `readings`, `parameters`, `activeAlerts`, and `time`.
 
 This sample was taken while the light schedule was in the night phase, before any reading had arrived. The live `days` array has 14 entries; two of them are shown.
 
@@ -438,6 +439,10 @@ A wizard capture is a normal calibration row with `kind` `mid`, `low`, or `high`
 `GET /api/calibrations` and `GET /api/sensors/{nodeId}/{sensorId}/calibrations` return that object as an array, newest first. `GET /api/calibrations/due` is the same array limited to records due within 7 days. An overdue pH or DHT record raises a `maintenance` alert.
 
 ## System
+
+`GET /api/system/time` returns `serverUtc`, `timeZoneId` (default `America/Chicago`), `utcOffsetSeconds`, `ntpEnabled`, `ntpSynced`, and `timeSource` (`ntp` or `manual`). `GET /api/dashboard` and `GET /api/system/status` include the same object as `time`. Readings and history stay UTC. `PUT /api/system/time` takes any of `useNtp`, `utcTime`, and `timeZoneId`. The body must include one of them. An unknown zone is 400. `utcTime` outside `2020-01-01T00:00:00Z` through `2100-01-01T00:00:00Z` is 400. `useNtp: false` while NTP is on requires `utcTime`. `utcTime` without `useNtp` selects manual time. `useNtp: true` enables NTP and clears a manual offset. A successful put broadcasts `TimeUpdated` and `SystemStatusUpdated`.
+
+A client that connects or reconnects to `/hubs/live` receives `TimeUpdated` immediately, so the UI clock does not wait for a poll. The server checks NTP at startup, every hour, and every two minutes while NTP is enabled but not synchronized. When sync returns, or the host clock steps, it broadcasts `TimeUpdated` again. `clockSynced` follows `time.ntpSynced` when that bit is known, and otherwise stays the host-metrics value.
 
 `GET /api/system/status`
 

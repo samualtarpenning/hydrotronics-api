@@ -2,6 +2,8 @@ using Hydrotronics.Application.Contracts;
 using Hydrotronics.Application.Stages;
 using Hydrotronics.Application.Devices;
 using Hydrotronics.Application.Exceptions;
+using Hydrotronics.Application.Notifications;
+using Hydrotronics.Application.Time;
 using Hydrotronics.Infrastructure.Devices;
 using Hydrotronics.Infrastructure.Hosting;
 using Hydrotronics.Infrastructure.Options;
@@ -332,10 +334,22 @@ public sealed class SensorCalibrationsController(GrowService grow) : ControllerB
 
 [ApiController]
 [Route("api/system")]
-public sealed class SystemController(SystemStatusBuilder status, HostMetricsState host, StatusPublisher publisher, IOptions<HostMetricsOptions> options) : ControllerBase
+public sealed class SystemController(SystemStatusBuilder status, HostMetricsState host, StatusPublisher publisher, IOptions<HostMetricsOptions> options, ISystemTimeService time, ILiveNotifier live) : ControllerBase
 {
     [HttpGet("status")]
     public Task<SystemStatusDto> Get(CancellationToken cancellationToken) => status.BuildAsync(cancellationToken);
+
+    [HttpGet("time")]
+    public Task<SystemTimeDto> Time(CancellationToken cancellationToken) => time.GetAsync(cancellationToken);
+
+    [HttpPut("time")]
+    public async Task<SystemTimeDto> SetTime(UpdateSystemTimeRequest request, CancellationToken cancellationToken)
+    {
+        var updated = await time.UpdateAsync(request, cancellationToken);
+        await live.TimeAsync(updated, cancellationToken);
+        await publisher.PublishAsync(cancellationToken);
+        return updated;
+    }
 
     [HttpPost("host-metrics")]
     public async Task<IActionResult> Push(HostMetricsDocument document, CancellationToken cancellationToken)

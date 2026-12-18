@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Hydrotronics.Application.Contracts;
+using Hydrotronics.Application.Time;
 using Hydrotronics.Application.Notifications;
 using Hydrotronics.Application.Status;
 using Hydrotronics.Infrastructure.Devices;
@@ -476,7 +477,8 @@ public sealed class SystemStatusBuilder(
     IOptions<HydrotronicsOptions> hydro,
     IOptions<HostMetricsOptions> metrics,
     DataPaths paths,
-    TimeProvider time)
+    TimeProvider time,
+    ISystemTimeService systemTime)
 {
     public async Task<SystemStatusDto> BuildAsync(CancellationToken cancellationToken)
     {
@@ -517,6 +519,13 @@ public sealed class SystemStatusBuilder(
             }).ToList()
         };
         HostMetricsMapper.Apply(status, document);
+        var reading = await systemTime.ReadAsync(cancellationToken);
+        status.Time = reading.Time;
+        if (reading.ClockSyncKnown)
+        {
+            status.ClockSynced = reading.Time.NtpSynced;
+        }
+
         var merged = SystemHealthMerger.Merge(new HealthMergeInput
         {
             HostOverall = document?.OverallHealth,
@@ -546,7 +555,12 @@ public sealed class SystemStatusBuilder(
     }
 }
 
-public sealed class StatusPublisher(IServiceScopeFactory scopes, ILiveNotifier live)
+public interface ISystemStatusPublisher
+{
+    Task PublishAsync(CancellationToken cancellationToken);
+}
+
+public sealed class StatusPublisher(IServiceScopeFactory scopes, ILiveNotifier live) : ISystemStatusPublisher
 {
     public async Task PublishAsync(CancellationToken cancellationToken)
     {

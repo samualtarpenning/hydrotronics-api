@@ -1,0 +1,8 @@
+[Unit]
+Description=Hydrotronics NTP sync check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/hydrotronics-time ensure-sync

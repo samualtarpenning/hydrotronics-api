@@ -131,9 +131,20 @@ public sealed class AlertDto
     public double? DurationSeconds { get; set; }
 }
 
+public sealed class SystemTimeDto
+{
+    public DateTimeOffset ServerUtc { get; set; }
+    public string TimeZoneId { get; set; } = "America/Chicago";
+    public int UtcOffsetSeconds { get; set; }
+    public bool NtpEnabled { get; set; }
+    public bool NtpSynced { get; set; }
+    public string TimeSource { get; set; } = "ntp"; // "ntp" | "manual"
+}
+
 public sealed class DashboardDto
 {
     public DateTimeOffset GeneratedAt { get; set; }
+    public SystemTimeDto Time { get; set; } = new();
     public string Mode { get; set; } = "";
     public string ActiveStage { get; set; } = "";
     public string ActiveStageName { get; set; } = "";
@@ -409,6 +420,7 @@ public sealed class SystemStatusDto
     public int ActiveAlertCount { get; set; }
     public List<SystemDeviceDto> Devices { get; set; } = [];
     public List<ServiceStatusDto> Services { get; set; } = [];
+    public SystemTimeDto Time { get; set; } = new();
 }
 
 public sealed class DashboardBannerDto

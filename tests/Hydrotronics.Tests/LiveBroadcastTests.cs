@@ -312,6 +312,7 @@ internal sealed class FlakyNotifier : ILiveNotifier
     public Task DeviceAsync(DeviceDto device, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task AlertAsync(AlertDto alert, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task SystemStatusAsync(SystemStatusDto status, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task TimeAsync(SystemTimeDto time, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task LatchesAsync(IReadOnlyList<SafetyLatchDto> latches, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task RestartAsync(RestartEventDto restart, CancellationToken cancellationToken) => Task.CompletedTask;
 }

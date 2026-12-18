@@ -10,6 +10,7 @@ public interface ILiveNotifier
     Task AlertAsync(AlertDto alert, CancellationToken cancellationToken);
     Task TimersAsync(IReadOnlyList<TimerDto> timers, CancellationToken cancellationToken);
     Task SystemStatusAsync(SystemStatusDto status, CancellationToken cancellationToken);
+    Task TimeAsync(SystemTimeDto time, CancellationToken cancellationToken);
     Task LatchesAsync(IReadOnlyList<SafetyLatchDto> latches, CancellationToken cancellationToken);
     Task RestartAsync(RestartEventDto restart, CancellationToken cancellationToken);
 }
@@ -22,6 +23,7 @@ public sealed class NullLiveNotifier : ILiveNotifier
     public Task AlertAsync(AlertDto alert, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task TimersAsync(IReadOnlyList<TimerDto> timers, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task SystemStatusAsync(SystemStatusDto status, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task TimeAsync(SystemTimeDto time, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task LatchesAsync(IReadOnlyList<SafetyLatchDto> latches, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task RestartAsync(RestartEventDto restart, CancellationToken cancellationToken) => Task.CompletedTask;
 }

@@ -1,10 +1,27 @@
 using Hydrotronics.Application.Contracts;
 using Hydrotronics.Application.Notifications;
+using Hydrotronics.Application.Time;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Hydrotronics.Api.Realtime;
 
-public sealed class LiveHub : Hub;
+public sealed class LiveHub(ISystemTimeService time, ILogger<LiveHub> logger) : Hub
+{
+    public override async Task OnConnectedAsync()
+    {
+        try
+        {
+            var snapshot = await time.GetAsync(Context.ConnectionAborted);
+            await Clients.Caller.SendAsync("TimeUpdated", snapshot, Context.ConnectionAborted);
+        }
+        catch (Exception ex) when (!Context.ConnectionAborted.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "TimeUpdated was not sent to the connecting client.");
+        }
+
+        await base.OnConnectedAsync();
+    }
+}
 
 public sealed class SignalRLiveNotifier(IHubContext<LiveHub> hub, ILogger<SignalRLiveNotifier> logger) : ILiveNotifier
 {
@@ -25,6 +42,9 @@ public sealed class SignalRLiveNotifier(IHubContext<LiveHub> hub, ILogger<Signal
 
     public Task SystemStatusAsync(SystemStatusDto status, CancellationToken cancellationToken)
         => SendAsync("SystemStatusUpdated", status, cancellationToken);
+
+    public Task TimeAsync(SystemTimeDto time, CancellationToken cancellationToken)
+        => SendAsync("TimeUpdated", time, cancellationToken);
 
     public Task LatchesAsync(IReadOnlyList<SafetyLatchDto> latches, CancellationToken cancellationToken)
         => SendAsync("LatchesUpdated", latches, cancellationToken);

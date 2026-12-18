@@ -1,5 +1,6 @@
 using System.Net;
 using Hydrotronics.Application.Devices;
+using Hydrotronics.Application.Time;
 using Hydrotronics.Infrastructure.Devices;
 using Hydrotronics.Infrastructure.Hosting;
 using Hydrotronics.Infrastructure.Options;
@@ -10,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
 using Polly;
 
 namespace Hydrotronics.Infrastructure;
@@ -40,6 +42,11 @@ public static class DependencyInjection
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ProcessBoot>();
         services.AddSingleton<IClockTrust, SystemClockTrust>();
+        services.Configure<TimeSyncOptions>(configuration.GetSection(TimeSyncOptions.Section));
+        services.AddSingleton<IOsClock>(sp => new HydrotronicsOsClock(
+            HydrotronicsOsClock.DefaultPath,
+            sp.GetRequiredService<ILogger<HydrotronicsOsClock>>()));
+        services.AddScoped<ISystemTimeService, SystemTimeService>();
         if (hydro.IsSimulated)
         {
             services.AddSingleton<IDeviceGateway, SimulatedDeviceGateway>();
@@ -72,6 +79,8 @@ public static class DependencyInjection
         services.AddScoped<GrowService>();
         services.AddScoped<SystemStatusBuilder>();
         services.AddSingleton<StatusPublisher>();
+        services.AddSingleton<ISystemStatusPublisher>(sp => sp.GetRequiredService<StatusPublisher>());
+        services.AddHostedService<TimeSyncMonitorService>();
         services.AddHostedService<RuntimeWatchService>();
         services.AddHostedService<GrowLoopService>();
         services.AddHostedService<HostMetricsLoop>();
