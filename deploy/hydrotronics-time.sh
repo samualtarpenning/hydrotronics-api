@@ -35,6 +35,18 @@ chrony_in_use() {
   return 1
 }
 
+# timedatectl prints "Mon 2026-06-15 18:00:00 UTC". GNU date ignores a weekday
+# that disagrees with the calendar date. Ubuntu's uutils date moves the date
+# onto that weekday, so "Fri 2026-06-15" becomes Friday 2026-06-19. Drop the
+# weekday and let date convert the remaining stamp to UTC.
+clock_stamp() {
+  local raw="$1"
+  if [[ "${raw}" =~ ^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sun|Mon|Tue|Wed|Thu|Fri|Sat),?[[:space:]]+(.*)$ ]]; then
+    raw="${BASH_REMATCH[2]}"
+  fi
+  printf '%s' "${raw}"
+}
+
 # NTP left off means the operator chose a manual clock. Do not start a time daemon.
 # NTP on but unsynced gets a nudge. Offline restarts must not fail the timer.
 ensure_sync() {
@@ -81,7 +93,8 @@ case "$1" in
     ntp="$(timedatectl show -p NTP --value | tr -d '[:space:]')"
     sync="$(timedatectl show -p NTPSynchronized --value | tr -d '[:space:]')"
     raw="$(timedatectl show -p TimeUSec --value)"
-    if ! utc="$(date -u -d "${raw}" +%Y-%m-%d\ %H:%M:%S 2>/dev/null)"; then
+    stamp="$(clock_stamp "${raw}")"
+    if ! utc="$(date -u -d "${stamp}" +%Y-%m-%d\ %H:%M:%S 2>/dev/null)"; then
       utc="$(date -u +%Y-%m-%d\ %H:%M:%S)"
     fi
     printf 'NTP=%s\n' "$(yes_no "${ntp}")"

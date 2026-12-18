@@ -155,7 +155,7 @@ public class SystemTimeServiceTests
     [Fact]
     public async Task MissingHelperDoesNotCallSudo()
     {
-        var clock = new HydrotronicsOsClock("/tmp/hydrotronics-time-missing", NullLogger.Instance);
+        var clock = new HydrotronicsOsClock(TestClock.AbsentHelperPath, NullLogger.Instance);
         Assert.Null(await clock.TryStatusAsync(CancellationToken.None));
         Assert.False(await clock.TryEnsureSyncAsync(CancellationToken.None));
     }

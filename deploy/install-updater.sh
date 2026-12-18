@@ -94,15 +94,34 @@ install_program() {
   echo "Installed ${target}"
 }
 
+# Ubuntu keeps visudo at /usr/sbin/visudo. A non-login PATH can omit /usr/sbin.
+ensure_visudo() {
+  if [[ -x /usr/sbin/visudo ]]; then
+    PATH="/usr/sbin:${PATH}"
+  fi
+  if ! command -v visudo >/dev/null 2>&1; then
+    echo "visudo not found (looked for /usr/sbin/visudo)" >&2
+    exit 1
+  fi
+}
+
 install_sudoers() {
   local path="$1"
   shift
   local tmp
   tmp="$(mktemp)"
   downloads+=("${tmp}")
+  ensure_visudo
   install -d -o root -g root -m 0755 "$(dirname "${path}")"
   printf '%s\n' "$@" > "${tmp}"
-  visudo -cf "${tmp}"
+  # A sudoers drop-in is root:root mode 0440. mktemp is 0600, and a
+  # user-owned 0644 candidate makes Ubuntu 26.04's visudo exit 1.
+  chown root:root "${tmp}"
+  chmod 0440 "${tmp}"
+  if ! visudo -cf "${tmp}"; then
+    echo "sudoers validation failed for ${path}" >&2
+    exit 1
+  fi
   install -o root -g root -m 0440 "${tmp}" "${path}"
   if ! visudo -cf "${path}"; then
     rm -f "${path}"
@@ -166,7 +185,9 @@ fi
 install_unit "${service_src}"
 install_unit "${timer_src}"
 
-if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+if [[ "${unit_dir}" != "/etc/systemd/system" ]]; then
+  echo "systemd unit directory is overridden; installed the timer unit but did not start it"
+elif command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
   systemd_state="$(systemctl is-system-running 2>/dev/null || true)"
   if [[ -z "${systemd_state}" || "${systemd_state}" == "offline" ]]; then
     echo "systemd is not running; installed the timer unit but did not start it"

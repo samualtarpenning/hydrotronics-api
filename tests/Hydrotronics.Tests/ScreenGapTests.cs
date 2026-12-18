@@ -680,6 +680,7 @@ public sealed class GapFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("HostMetrics__Source", "Push");
         Environment.SetEnvironmentVariable("Auth__ApiKey", "test-key");
         Environment.SetEnvironmentVariable("Hydrotronics__TimeTrust", "trusted");
+        Environment.SetEnvironmentVariable("Hydrotronics__TimeHelperPath", TestClock.AbsentHelperPath);
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -693,7 +694,8 @@ public sealed class GapFactory : WebApplicationFactory<Program>
             ["Hydrotronics:SeedDemo"] = "true",
             ["HostMetrics:Source"] = "Push",
             ["Auth:ApiKey"] = "test-key",
-            ["Hydrotronics:TimeTrust"] = "trusted"
+            ["Hydrotronics:TimeTrust"] = "trusted",
+            ["Hydrotronics:TimeHelperPath"] = TestClock.AbsentHelperPath
         }));
         if (CaptureLive)
         {

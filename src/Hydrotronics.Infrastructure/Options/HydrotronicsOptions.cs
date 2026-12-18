@@ -32,6 +32,12 @@ public sealed class HydrotronicsOptions
     public string ServerVersion { get; set; } = "1.0.0";
     public string TimeTrust { get; set; } = "auto";
 
+    /// <summary>
+    /// Root clock helper. Empty uses <c>/usr/local/bin/hydrotronics-time</c>.
+    /// A path that is not installed makes the API keep the stored clock and skip sudo.
+    /// </summary>
+    public string TimeHelperPath { get; set; } = "";
+
     public bool IsSimulated => Mode.Equals("Simulated", StringComparison.OrdinalIgnoreCase);
 }
 
