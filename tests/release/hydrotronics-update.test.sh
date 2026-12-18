@@ -40,6 +40,36 @@ assert_contains() {
   ok "${name}"
 }
 
+# Unit dir must contain the two systemd names and nothing downloaded as tmp.*.
+assert_named_units() {
+  local label="$1"
+  local unit_dir="$2"
+  local service="${unit_dir}/hydrotronics-time-sync.service"
+  local timer="${unit_dir}/hydrotronics-time-sync.timer"
+  if [[ ! -f "${service}" || ! -f "${timer}" ]]; then
+    printf 'FAIL: %s missing fixed unit names in %s\n' "${label}" "${unit_dir}" >&2
+    find "${unit_dir}" -maxdepth 1 -printf '%f\n' >&2 || true
+    exit 1
+  fi
+  local tmp_hit
+  tmp_hit="$(find "${unit_dir}" -maxdepth 1 -type f -name 'tmp.*' -printf '%f\n')"
+  if [[ -n "${tmp_hit}" ]]; then
+    fail "${label} installed a temp unit filename: ${tmp_hit}"
+  fi
+  cmp -s "${ROOT}/deploy/hydrotronics-time-sync.service" "${service}" || fail "${label} service content mismatch"
+  cmp -s "${ROOT}/deploy/hydrotronics-time-sync.timer" "${timer}" || fail "${label} timer content mismatch"
+  local mode
+  mode="$(stat -c '%a' "${service}")"
+  assert_eq "${label} service mode" "644" "${mode}"
+  mode="$(stat -c '%a' "${timer}")"
+  assert_eq "${label} timer mode" "644" "${mode}"
+  local names=()
+  mapfile -t names < <(find "${unit_dir}" -maxdepth 1 -type f -printf '%f\n' | sort)
+  assert_eq "${label} unit count" "2" "${#names[@]}"
+  assert_eq "${label} service file" "hydrotronics-time-sync.service" "${names[0]}"
+  assert_eq "${label} timer file" "hydrotronics-time-sync.timer" "${names[1]}"
+}
+
 FIXTURE=""
 INSTALL_TMP=""
 cleanup() {
@@ -470,6 +500,130 @@ assert_eq "sudoers rule" "samual ALL=(root) NOPASSWD: ${INSTALL_TMP}/bin/hydrotr
 sudoers_mode="$(sudo stat -c '%a' "${INSTALL_TMP}/sudoers/hydrotronics-update")"
 assert_eq "sudoers mode" "440" "${sudoers_mode}"
 ok "visudo accepted sudoers drop-in"
+assert_contains "in-tree service unit" "Installed ${INSTALL_TMP}/systemd/hydrotronics-time-sync.service" "${install_out}"
+assert_contains "in-tree timer unit" "Installed ${INSTALL_TMP}/systemd/hydrotronics-time-sync.timer" "${install_out}"
+assert_named_units "in-tree installer" "${INSTALL_TMP}/systemd"
+
+# Standalone execution has no sibling .service/.timer files. download() stores
+# the units in mktemp paths (tmp.XXXXXXXXXX). install_unit must still write the
+# systemd filenames, and a piped `curl | bash` must not trip `set -u`.
+STANDALONE_DIR="${INSTALL_TMP}/standalone"
+FAKE_BIN="${INSTALL_TMP}/fake-bin"
+STANDALONE_UNITS="${INSTALL_TMP}/systemd-standalone"
+PIPED_UNITS="${INSTALL_TMP}/systemd-piped"
+mkdir -p "${STANDALONE_DIR}" "${FAKE_BIN}"
+sudo mkdir -p "${STANDALONE_UNITS}" "${PIPED_UNITS}"
+cp "${INSTALLER}" "${STANDALONE_DIR}/install-updater.sh"
+if find "${STANDALONE_DIR}" -maxdepth 1 -type f \( -name '*.service' -o -name '*.timer' \) | grep -q .; then
+  fail "standalone fixture includes sibling unit files"
+fi
+cat > "${FAKE_BIN}/curl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+out=""
+url=""
+prev=""
+for arg in "$@"; do
+  if [[ "${prev}" == "-o" ]]; then
+    out="${arg}"
+  elif [[ "${arg}" == http://* || "${arg}" == https://* ]]; then
+    url="${arg}"
+  fi
+  prev="${arg}"
+done
+if [[ -z "${out}" || -z "${url}" ]]; then
+  echo "fake curl missing -o or url: $*" >&2
+  exit 1
+fi
+if [[ -z "${HYDRO_FAKE_CURL_LOG:-}" ]]; then
+  echo "HYDRO_FAKE_CURL_LOG is not set" >&2
+  exit 1
+fi
+printf '%s\n' "${url}" >> "${HYDRO_FAKE_CURL_LOG}"
+case "${url}" in
+  */hydrotronics-time-sync.service)
+    cp "${HYDRO_FAKE_SERVICE_FILE}" "${out}"
+    ;;
+  */hydrotronics-time-sync.timer)
+    cp "${HYDRO_FAKE_TIMER_FILE}" "${out}"
+    ;;
+  *)
+    echo "unexpected download: ${url}" >&2
+    exit 1
+    ;;
+esac
+EOF
+chmod 755 "${FAKE_BIN}/curl"
+
+run_installer_with_fake_curl() {
+  local unit_dir="$1"
+  local curl_log="$2"
+  shift 2
+  sudo -n env \
+    PATH="${FAKE_BIN}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    HYDRO_FAKE_CURL_LOG="${curl_log}" \
+    HYDRO_FAKE_SERVICE_FILE="${ROOT}/deploy/hydrotronics-time-sync.service" \
+    HYDRO_FAKE_TIMER_FILE="${ROOT}/deploy/hydrotronics-time-sync.timer" \
+    HYDROTRONICS_UPDATER_DEST="${INSTALL_TMP}/bin/hydrotronics-update" \
+    HYDROTRONICS_SUDOERS_PATH="${INSTALL_TMP}/sudoers/hydrotronics-update" \
+    HYDROTRONICS_TIME_DEST="${INSTALL_TMP}/bin/hydrotronics-time" \
+    HYDROTRONICS_TIME_SUDOERS_PATH="${INSTALL_TMP}/sudoers/hydrotronics-time" \
+    HYDROTRONICS_SYSTEMD_UNIT_DIR="${unit_dir}" \
+    "$@"
+}
+
+assert_unit_downloads() {
+  local label="$1"
+  local curl_log="$2"
+  local out="$3"
+  local unit_dir="$4"
+  [[ -s "${curl_log}" ]] || fail "${label} did not download unit files"
+  local count
+  count="$(wc -l < "${curl_log}" | tr -d '[:space:]')"
+  assert_eq "${label} download count" "2" "${count}"
+  grep -q '/hydrotronics-time-sync.service$' "${curl_log}" || fail "${label} did not download the service unit"
+  grep -q '/hydrotronics-time-sync.timer$' "${curl_log}" || fail "${label} did not download the timer unit"
+  assert_contains "${label} service installed" "Installed ${unit_dir}/hydrotronics-time-sync.service" "${out}"
+  assert_contains "${label} timer installed" "Installed ${unit_dir}/hydrotronics-time-sync.timer" "${out}"
+  assert_named_units "${label}" "${unit_dir}"
+}
+
+standalone_err="${INSTALL_TMP}/standalone.err"
+standalone_log="${INSTALL_TMP}/curl-standalone.log"
+: > "${standalone_log}"
+standalone_status=0
+standalone_out="$(run_installer_with_fake_curl "${STANDALONE_UNITS}" "${standalone_log}" \
+  bash "${STANDALONE_DIR}/install-updater.sh" "${UPDATER}" "${ROOT}/deploy/hydrotronics-time.sh" \
+  2>"${standalone_err}")" || standalone_status=$?
+if [[ "${standalone_status}" -ne 0 ]]; then
+  printf 'FAIL: standalone install-updater exited %s\n%s\n%s\n' \
+    "${standalone_status}" "${standalone_out}" "$(cat "${standalone_err}")" >&2
+  exit 1
+fi
+assert_unit_downloads "standalone installer" "${standalone_log}" "${standalone_out}" "${STANDALONE_UNITS}"
+ok "standalone installer keeps unit filenames"
+
+piped_err="${INSTALL_TMP}/piped.err"
+piped_log="${INSTALL_TMP}/curl-piped.log"
+: > "${piped_log}"
+piped_status=0
+piped_out="$(
+  cd "${STANDALONE_DIR}" &&
+  run_installer_with_fake_curl "${PIPED_UNITS}" "${piped_log}" \
+    bash -s -- "${UPDATER}" "${ROOT}/deploy/hydrotronics-time.sh" \
+    < "${STANDALONE_DIR}/install-updater.sh" \
+    2>"${piped_err}"
+)" || piped_status=$?
+if [[ "${piped_status}" -ne 0 ]]; then
+  printf 'FAIL: piped install-updater exited %s\n%s\n%s\n' \
+    "${piped_status}" "${piped_out}" "$(cat "${piped_err}")" >&2
+  exit 1
+fi
+if grep -q 'unbound variable' "${piped_err}"; then
+  fail "piped install-updater tripped set -u: $(cat "${piped_err}")"
+fi
+assert_unit_downloads "piped installer" "${piped_log}" "${piped_out}" "${PIPED_UNITS}"
+ok "piped installer keeps unit filenames"
 
 set +e
 unprivileged="$(bash "${INSTALLER}" 2>&1)"

@@ -62,7 +62,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# ${BASH_SOURCE[0]:-} is empty when the script is piped (`curl | bash`). dirname of
+# an empty path is ".", so script_dir becomes the working directory instead of
+# aborting under `set -u`.
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-}")" && pwd)"
 
 FETCHED=""
 download() {
@@ -132,12 +135,18 @@ install_sudoers() {
   echo "Installed ${path}"
 }
 
+# Destination name is explicit. A standalone run (or `curl | bash`) downloads the
+# units through mktemp, so basename(src) is tmp.XXXXXXXXXX. systemctl then fails
+# with "Unit hydrotronics-time-sync.timer does not exist".
 install_unit() {
   local src="$1"
-  local name
-  name="$(basename "${src}")"
+  local name="$2"
   if [[ ! -f "${src}" ]]; then
     echo "unit not found: ${src}" >&2
+    exit 1
+  fi
+  if [[ -z "${name}" || "${name}" == */* || "${name}" == "." || "${name}" == ".." ]]; then
+    echo "refusing unit destination name: ${name:-<empty>}" >&2
     exit 1
   fi
   install -d -o root -g root -m 0755 "${unit_dir}"
@@ -183,8 +192,8 @@ if [[ ! -f "${service_src}" || ! -f "${timer_src}" ]]; then
   download "${repo}/hydrotronics-time-sync.timer"
   timer_src="${FETCHED}"
 fi
-install_unit "${service_src}"
-install_unit "${timer_src}"
+install_unit "${service_src}" "hydrotronics-time-sync.service"
+install_unit "${timer_src}" "hydrotronics-time-sync.timer"
 
 if [[ "${unit_dir}" != "/etc/systemd/system" ]]; then
   echo "systemd unit directory is overridden; installed the timer unit but did not start it"
