@@ -5,6 +5,7 @@ using System.Security.Claims;
 using Hydrotronics.Api.Realtime;
 using Hydrotronics.Application.Contracts;
 using Hydrotronics.Application.Exceptions;
+using Hydrotronics.Application.Status;
 using Hydrotronics.Application.Time;
 using Hydrotronics.Domain;
 using Hydrotronics.Infrastructure.Hosting;
@@ -295,6 +296,8 @@ public class SystemTimeApiTests : IClassFixture<ApiFactory>
         Assert.NotNull(dashboard?.Time);
         Assert.Equal("America/Chicago", dashboard!.Time.TimeZoneId);
         Assert.Equal("vegetative", dashboard.ActiveStage);
+        Assert.Equal(ServerVersion.Current, dashboard.ServerVersion);
+        Assert.DoesNotContain("+", dashboard.ServerVersion);
 
         var pushed = await _client.PostAsJsonAsync("/api/system/host-metrics", new { collectedUtc = DateTimeOffset.UtcNow, clockSynced = true });
         Assert.Equal(HttpStatusCode.NoContent, pushed.StatusCode);
@@ -302,7 +305,7 @@ public class SystemTimeApiTests : IClassFixture<ApiFactory>
         Assert.NotNull(status?.Time);
         Assert.Equal("ntp", status!.Time.TimeSource);
         Assert.True(status.ClockSynced);
-        Assert.False(string.IsNullOrWhiteSpace(status.ServerVersion));
+        Assert.Equal(dashboard.ServerVersion, status.ServerVersion);
     }
 
     [Fact]
@@ -391,13 +394,14 @@ public class SystemTimeApiTests : IClassFixture<ApiFactory>
         {
             lock (gate)
             {
-                return times.Count >= 1;
+                return times.Count >= 1 && statuses.Any(item => item.ServerVersion == ServerVersion.Current);
             }
         });
         lock (gate)
         {
             Assert.Equal("America/Chicago", times[0].TimeZoneId);
             Assert.False(string.IsNullOrWhiteSpace(times[0].TimeSource));
+            Assert.Contains(statuses, item => item.ServerVersion == ServerVersion.Current && item.Time.TimeZoneId == "America/Chicago");
         }
 
         var put = await _client.PutAsJsonAsync("/api/system/time", new { timeZoneId = "UTC" });
@@ -414,19 +418,63 @@ public class SystemTimeApiTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task OnConnectedAsyncSendsSystemStatusWithServerVersionToTheCaller()
+    {
+        var clients = new SplitCallerClients();
+        var hub = new LiveHub(new StubTime(), new StubStatus(new SystemStatusDto { ServerVersion = "v4.1.2" }), NullLogger<LiveHub>.Instance);
+        hub.Clients = clients;
+        hub.Context = new ConnectedContext();
+
+        await hub.OnConnectedAsync();
+
+        var sent = Assert.Single(clients.CallerProxy.Sent, item => item.Name == "SystemStatusUpdated");
+        var dto = Assert.IsType<SystemStatusDto>(sent.Args[0]);
+        Assert.Equal("v4.1.2", dto.ServerVersion);
+        Assert.Contains(clients.CallerProxy.Sent, item => item.Name == "TimeUpdated");
+        Assert.Empty(clients.AllProxy.Sent);
+    }
+
+    [Fact]
     public async Task ConnectingClientSurvivesAFailedTimeSend()
     {
-        var hub = new LiveHub(new StubTime(), NullLogger<LiveHub>.Instance);
+        var hub = new LiveHub(new StubTime(), new StubStatus(), NullLogger<LiveHub>.Instance);
         var proxy = new ScriptedProxy();
         proxy.FailNext(new IOException("transient"));
         hub.Clients = new CallerClients(proxy);
         hub.Context = new ConnectedContext();
         await hub.OnConnectedAsync();
+        Assert.Contains(proxy.Sent, item => item.Name == "SystemStatusUpdated");
 
-        var broken = new LiveHub(new StubTime { Error = new IOException("database") }, NullLogger<LiveHub>.Instance);
-        broken.Clients = new CallerClients(new ScriptedProxy());
+        var broken = new LiveHub(new StubTime { Error = new IOException("database") }, new StubStatus(), NullLogger<LiveHub>.Instance);
+        var brokenProxy = new ScriptedProxy();
+        broken.Clients = new CallerClients(brokenProxy);
         broken.Context = new ConnectedContext();
         await broken.OnConnectedAsync();
+        var status = Assert.Single(brokenProxy.Sent, item => item.Name == "SystemStatusUpdated");
+        Assert.Equal("v4.1.2", Assert.IsType<SystemStatusDto>(status.Args[0]).ServerVersion);
+    }
+
+    [Fact]
+    public async Task StatusFailureOnConnectStillSendsTime()
+    {
+        var proxy = new ScriptedProxy();
+        var hub = new LiveHub(new StubTime(), new StubStatus { Error = new IOException("status") }, NullLogger<LiveHub>.Instance);
+        hub.Clients = new CallerClients(proxy);
+        hub.Context = new ConnectedContext();
+
+        await hub.OnConnectedAsync();
+
+        Assert.Contains(proxy.Sent, item => item.Name == "TimeUpdated");
+        Assert.DoesNotContain(proxy.Sent, item => item.Name == "SystemStatusUpdated");
+
+        var sendProxy = new ScriptedProxy();
+        sendProxy.FailOn("SystemStatusUpdated", new IOException("status send"));
+        var sendFails = new LiveHub(new StubTime(), new StubStatus(), NullLogger<LiveHub>.Instance);
+        sendFails.Clients = new CallerClients(sendProxy);
+        sendFails.Context = new ConnectedContext();
+        await sendFails.OnConnectedAsync();
+        Assert.Contains(sendProxy.Sent, item => item.Name == "TimeUpdated");
+        Assert.DoesNotContain(sendProxy.Sent, item => item.Name == "SystemStatusUpdated");
     }
 
     private async Task ResetAsync()
@@ -449,6 +497,21 @@ public class SystemTimeApiTests : IClassFixture<ApiFactory>
         }
     }
 
+    private sealed class StubStatus : ISystemStatusSource
+    {
+        public StubStatus()
+        {
+        }
+
+        public StubStatus(SystemStatusDto status) => Status = status;
+
+        public Exception? Error { get; init; }
+        public SystemStatusDto Status { get; init; } = new() { ServerVersion = "v4.1.2" };
+
+        public Task<SystemStatusDto> BuildAsync(CancellationToken cancellationToken)
+            => Error is null ? Task.FromResult(Status) : Task.FromException<SystemStatusDto>(Error);
+    }
+
     private sealed class StubTime : ISystemTimeService
     {
         public Exception? Error { get; init; }
@@ -465,6 +528,24 @@ public class SystemTimeApiTests : IClassFixture<ApiFactory>
             => Error is null ? Task.FromResult(_time) : Task.FromException<SystemTimeDto>(Error);
         public Task<SystemTimeDto> UpdateAsync(UpdateSystemTimeRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task EnsureSyncAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class SplitCallerClients : IHubCallerClients
+    {
+        public ScriptedProxy CallerProxy { get; } = new();
+        public ScriptedProxy AllProxy { get; } = new();
+        public IClientProxy Caller => CallerProxy;
+        public IClientProxy All => AllProxy;
+        public IClientProxy Others => Caller;
+        public IClientProxy OthersInGroup(string groupName) => Caller;
+        public IClientProxy AllExcept(IReadOnlyList<string> excludedConnectionIds) => Caller;
+        public IClientProxy Client(string connectionId) => Caller;
+        public IClientProxy Clients(IReadOnlyList<string> connectionIds) => Caller;
+        public IClientProxy Group(string groupName) => Caller;
+        public IClientProxy GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) => Caller;
+        public IClientProxy Groups(IReadOnlyList<string> groupNames) => Caller;
+        public IClientProxy User(string userId) => Caller;
+        public IClientProxy Users(IReadOnlyList<string> userIds) => Caller;
     }
 
     private sealed class CallerClients(IClientProxy caller) : IHubCallerClients

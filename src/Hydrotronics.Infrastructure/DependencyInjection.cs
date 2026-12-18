@@ -1,5 +1,6 @@
 using System.Net;
 using Hydrotronics.Application.Devices;
+using Hydrotronics.Application.Status;
 using Hydrotronics.Application.Time;
 using Hydrotronics.Infrastructure.Devices;
 using Hydrotronics.Infrastructure.Hosting;
@@ -85,6 +86,7 @@ public static class DependencyInjection
         services.AddSingleton<NativeHostMetricsCollector>();
         services.AddScoped<GrowService>();
         services.AddScoped<SystemStatusBuilder>();
+        services.AddScoped<ISystemStatusSource>(sp => sp.GetRequiredService<SystemStatusBuilder>());
         services.AddSingleton<StatusPublisher>();
         services.AddSingleton<ISystemStatusPublisher>(sp => sp.GetRequiredService<StatusPublisher>());
         services.AddHostedService<TimeSyncMonitorService>();

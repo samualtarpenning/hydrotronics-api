@@ -474,11 +474,10 @@ public sealed class SystemStatusBuilder(
     HydrotronicsDbContext db,
     HostMetricsState host,
     ServiceHealthTracker services,
-    IOptions<HydrotronicsOptions> hydro,
     IOptions<HostMetricsOptions> metrics,
     DataPaths paths,
     TimeProvider time,
-    ISystemTimeService systemTime)
+    ISystemTimeService systemTime) : ISystemStatusSource
 {
     public async Task<SystemStatusDto> BuildAsync(CancellationToken cancellationToken)
     {
@@ -495,7 +494,7 @@ public sealed class SystemStatusBuilder(
         var serviceSnapshot = services.Snapshot();
         var status = new SystemStatusDto
         {
-            ServerVersion = hydro.Value.ServerVersion,
+            ServerVersion = ServerVersion.Current,
             ServerStartedUtc = host.ServerStartedUtc,
             ServerUptimeSeconds = Math.Max(0, (now - host.ServerStartedUtc).TotalSeconds),
             Hostname = Environment.MachineName,

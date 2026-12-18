@@ -10,7 +10,7 @@ The same build is also attached to the literal `latest` tag. That tag is not Git
 
 `.github/workflows/release-arm64.yml` checks out the full history (`fetch-depth: 0`, tags included) and runs `deploy/compute-version.sh`.
 
-The newest tag matching `vMAJOR.MINOR.PATCH` is the base. Tags that are not that shape, including `latest` and `archive/*`, are ignored. When no semver tag exists yet, the release is `v1.0.0`. A manual `patch`, `minor`, or `major` choice does not move the first release off `v1.0.0`, because there is no previous version to increment.
+The newest tag matching `vMAJOR.MINOR.PATCH` is the base. Tags that are not that shape, including `latest` and `archive/*`, are ignored. When no semver tag exists yet, the release is `v4.0.0`. A manual `patch`, `minor`, or `major` choice does not move the first release off `v4.0.0`, because there is no previous version to increment.
 
 After that, a push to `master` looks at every commit since the latest semver tag:
 
@@ -20,7 +20,7 @@ After that, a push to `master` looks at every commit since the latest semver tag
 | Any subject starts with `feat:` or `feat(scope):`, and nothing in the range is breaking | `vX.Y+1.0` |
 | Anything else (`fix:`, `chore:`, or a subject with no Conventional Commit prefix) | `vX.Y.Z+1` |
 
-Pushing the tag `v1.2.3` publishes that exact version instead of calculating a bump.
+If that major is below 4, it is raised to 4 and the bumped minor and patch stay. `v1.1.1` plus a patch is `v4.1.2`. `v1.1.1` plus a minor is `v4.2.0`. A patch on `v4.1.2` is `v4.1.3`, and a breaking change on `v4.1.2` is `v5.0.0`. Pushing the tag `v1.2.3` publishes that exact version instead of calculating a bump. A tag that is already published is reported unchanged, including when its major is below 4.
 
 `workflow_dispatch` has a `bump` input: `auto` (the default), `patch`, `minor`, or `major`. `auto` uses the table above. The other values force that bump even when the commit subjects would choose a different level.
 

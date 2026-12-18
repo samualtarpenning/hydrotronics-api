@@ -3,14 +3,18 @@
 #
 # Latest tag: the highest tag matching ^v[0-9]+\.[0-9]+\.[0-9]+$.
 # Tags such as "latest" and "archive/*" are ignored. With no semver tag,
-# the version is v1.0.0 for every bump choice (there is nothing to increment).
+# the version is v4.0.0 for every bump choice (there is nothing to increment).
 #
-# On a push of an explicit vMAJOR.MINOR.PATCH tag, that tag is the version.
+# On a push of an explicit vMAJOR.MINOR.PATCH tag, that tag is the version
+# and is not raised to the major floor.
 # Otherwise the bump is:
 #   major  any commit message contains BREAKING CHANGE: or BREAKING-CHANGE:,
 #          or the subject has a breaking prefix such as feat!: or fix(api)!:
 #   minor  any subject starts with feat: or feat(scope):
 #   patch  every other commit
+# After the bump, a major below 4 is raised to 4. The bumped minor and patch
+# stay, so v1.1.1 plus a patch is v4.1.2 and a breaking change on v4.1.2 is
+# v5.0.0. An unchanged tag is reported as-is, even when its major is below 4.
 # Manual --bump patch|minor|major overrides that classification.
 # --bump auto with no commits since the latest semver tag reports that tag
 # and sets unchanged=true so the workflow does not publish a duplicate.
@@ -24,6 +28,7 @@ ref="refs/heads/master"
 bump="auto"
 sha=""
 format="text"
+minimum_major=4
 
 usage() {
   echo "usage: compute-version.sh [--event NAME] [--ref REF] [--bump auto|patch|minor|major] [--sha SHA] [--format text|github]" >&2
@@ -181,6 +186,9 @@ bump_version() {
       exit 1
       ;;
   esac
+  if (( 10#${major} < minimum_major )); then
+    major="${minimum_major}"
+  fi
   printf 'v%s.%s.%s' "${major}" "${minor}" "${patch}"
 }
 
@@ -201,7 +209,7 @@ if [[ -n "${explicit_tag}" ]]; then
 else
   base="$(latest_semver)"
   if [[ -z "${base}" ]]; then
-    version="v1.0.0"
+    version="v${minimum_major}.0.0"
     unchanged="false"
   else
     count="$(git rev-list --count "${base}..HEAD")"

@@ -145,6 +145,7 @@ public sealed class DashboardDto
 {
     public DateTimeOffset GeneratedAt { get; set; }
     public SystemTimeDto Time { get; set; } = new();
+    public string ServerVersion { get; set; } = "";
     public string Mode { get; set; } = "";
     public string ActiveStage { get; set; } = "";
     public string ActiveStageName { get; set; } = "";

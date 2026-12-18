@@ -348,9 +348,12 @@ internal sealed class PollFactory : ApiFactory
 internal sealed class ScriptedProxy : IClientProxy
 {
     private Exception? _error;
+    private (string Method, Exception Error)? _failOn;
     public List<(string Name, object?[] Args)> Sent { get; } = [];
 
     public void FailNext(Exception error) => _error = error;
+
+    public void FailOn(string method, Exception error) => _failOn = (method, error);
 
     public Task SendCoreAsync(string method, object?[] args, CancellationToken cancellationToken)
     {
@@ -358,6 +361,12 @@ internal sealed class ScriptedProxy : IClientProxy
         {
             _error = null;
             throw error;
+        }
+
+        if (_failOn is { } fail && fail.Method == method)
+        {
+            _failOn = null;
+            throw fail.Error;
         }
 
         Sent.Add((method, args));
