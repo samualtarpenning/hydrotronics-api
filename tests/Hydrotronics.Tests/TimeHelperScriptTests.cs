@@ -18,9 +18,11 @@ public class TimeHelperScriptTests
     {
         var root = RepoRoot();
         var installer = File.ReadAllText(Path.Combine(root, "deploy/install-updater.sh"));
-        Assert.Contains("samual ALL=(root) NOPASSWD: /usr/local/bin/hydrotronics-update", installer, StringComparison.Ordinal);
-        Assert.Contains("samual ALL=(root) NOPASSWD: /usr/local/bin/hydrotronics-time", installer, StringComparison.Ordinal);
-        Assert.Contains("hydro ALL=(root) NOPASSWD: /usr/local/bin/hydrotronics-time", installer, StringComparison.Ordinal);
+        Assert.Contains("HYDROTRONICS_UPDATER_DEST:-/usr/local/bin/hydrotronics-update", installer, StringComparison.Ordinal);
+        Assert.Contains("samual ALL=(root) NOPASSWD: ${dest}", installer, StringComparison.Ordinal);
+        Assert.Contains("HYDROTRONICS_TIME_DEST:-/usr/local/bin/hydrotronics-time", installer, StringComparison.Ordinal);
+        Assert.Contains("samual ALL=(root) NOPASSWD: ${time_dest}", installer, StringComparison.Ordinal);
+        Assert.Contains("hydro ALL=(root) NOPASSWD: ${time_dest}", installer, StringComparison.Ordinal);
         Assert.Contains("visudo -cf", installer, StringComparison.Ordinal);
         Assert.Contains("systemd-timesyncd", installer, StringComparison.Ordinal);
         Assert.Contains("chrony", installer, StringComparison.Ordinal);

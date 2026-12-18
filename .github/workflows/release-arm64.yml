@@ -5,8 +5,21 @@ on:
     branches:
       - master
     tags:
-      - "v*"
+      # Explicit semver releases. The literal "latest" tag is not included,
+      # so refreshing that compatibility tag does not start another build.
+      - "v*.*.*"
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Semantic version bump. auto uses Conventional Commits since the latest vX.Y.Z tag.
+        type: choice
+        required: false
+        default: auto
+        options:
+          - auto
+          - patch
+          - minor
+          - major
 
 permissions:
   contents: write
@@ -17,23 +30,105 @@ concurrency:
 
 jobs:
   release:
+    # Creating vX.Y.Z with GITHUB_TOKEN does not start a workflow. If a tag
+    # push from github-actions[bot] is delivered anyway, skip it so this job
+    # cannot release the same commit twice.
+    if: ${{ !(github.event_name == 'push' && github.ref_type == 'tag' && github.actor == 'github-actions[bot]') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Test release scripts
+        run: |
+          set -euo pipefail
+          bash -n deploy/compute-version.sh deploy/hydrotronics-update.sh deploy/install-updater.sh
+          bash tests/release/compute-version.test.sh
+          bash tests/release/hydrotronics-update.test.sh
+
+      - name: Compute semantic version
+        id: version
+        env:
+          BUMP_INPUT: ${{ github.event.inputs.bump }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          bump="${BUMP_INPUT:-auto}"
+          case "${bump}" in
+            auto|patch|minor|major) ;;
+            *)
+              echo "invalid bump: ${bump}" >&2
+              exit 1
+              ;;
+          esac
+          bash deploy/compute-version.sh \
+            --event "${GITHUB_EVENT_NAME}" \
+            --ref "${GITHUB_REF}" \
+            --bump "${bump}" \
+            --sha "${GITHUB_SHA}" \
+            --format github \
+            >> "${GITHUB_OUTPUT}"
+
+          version="$(grep '^version=' "${GITHUB_OUTPUT}" | tail -n 1 | cut -d= -f2-)"
+          unchanged="$(grep '^unchanged=' "${GITHUB_OUTPUT}" | tail -n 1 | cut -d= -f2-)"
+          skip="false"
+          if [[ "${unchanged}" == "true" ]]; then
+            # Re-run the build only when the published release is missing.
+            # A draft or a release without the tarball is not done.
+            skip="true"
+            if ! release_json="$(gh release view "${version}" --json isDraft,assets 2>/dev/null)"; then
+              skip="false"
+            elif [[ "$(jq -r '.isDraft' <<<"${release_json}")" != "false" ]]; then
+              skip="false"
+            elif ! jq -e --arg name "hydrotronics-api-linux-arm64.tar.gz" \
+              'any(.assets[]; .name == $name)' <<<"${release_json}" >/dev/null; then
+              skip="false"
+            fi
+          fi
+          echo "skip=${skip}" >> "${GITHUB_OUTPUT}"
+          echo "Release ${version} (unchanged=${unchanged}, skip=${skip})"
+
+      - name: Already released
+        if: steps.version.outputs.skip == 'true'
+        run: |
+          echo "Commit ${GITHUB_SHA} is already published as ${{ steps.version.outputs.version }}. Not building again."
 
       - name: Setup .NET
+        if: steps.version.outputs.skip != 'true'
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "11.0.x"
 
       - name: Test
+        if: steps.version.outputs.skip != 'true'
         run: dotnet test -c Release
 
       - name: Publish linux-arm64
-        run: dotnet publish src/Hydrotronics.Api/Hydrotronics.Api.csproj -c Release -r linux-arm64 --self-contained true -o ./publish
+        if: steps.version.outputs.skip != 'true'
+        env:
+          NUMERIC_VERSION: ${{ steps.version.outputs.numeric }}
+          ASSEMBLY_VERSION: ${{ steps.version.outputs.assembly_version }}
+          INFORMATIONAL_VERSION: ${{ steps.version.outputs.informational_version }}
+        run: |
+          set -euo pipefail
+          dotnet publish src/Hydrotronics.Api/Hydrotronics.Api.csproj \
+            -c Release \
+            -r linux-arm64 \
+            --self-contained true \
+            -o ./publish \
+            -p:Version="${NUMERIC_VERSION}" \
+            -p:AssemblyVersion="${ASSEMBLY_VERSION}" \
+            -p:FileVersion="${ASSEMBLY_VERSION}" \
+            -p:InformationalVersion="${INFORMATIONAL_VERSION}" \
+            -p:IncludeSourceRevisionInInformationalVersion=false
 
       - name: Package release assets
+        if: steps.version.outputs.skip != 'true'
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           test -f publish/Hydrotronics.Api
@@ -49,6 +144,7 @@ jobs:
           tarball_sha="$(awk 'NR==1 {print $1}' hydrotronics-api-linux-arm64.tar.gz.sha256)"
           built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           jq -n \
+            --arg version "${RELEASE_VERSION}" \
             --arg commit "${GITHUB_SHA}" \
             --arg ref "${GITHUB_REF}" \
             --arg builtAtUtc "${built_at}" \
@@ -57,6 +153,7 @@ jobs:
             --arg application "${application_sha}" \
             --arg infrastructure "${infrastructure_sha}" \
             '{
+              version: $version,
               commit: $commit,
               ref: $ref,
               builtAtUtc: $builtAtUtc,
@@ -68,6 +165,7 @@ jobs:
               }
             }' > release-info.json
           jq -e '
+            (.version | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) and
             .commit and
             .ref and
             .builtAtUtc and
@@ -78,16 +176,29 @@ jobs:
           ' release-info.json >/dev/null
 
       - name: Publish GitHub release
+        if: steps.version.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS_VERSION: ${{ steps.version.outputs.previous }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          version="${RELEASE_VERSION}"
+          if git rev-parse -q --verify "refs/tags/${version}" >/dev/null; then
+            tagged="$(git rev-list -n 1 "${version}")"
+            if [[ "${tagged}" != "${GITHUB_SHA}" ]]; then
+              echo "tag ${version} already points at ${tagged}, not ${GITHUB_SHA}" >&2
+              exit 1
+            fi
+          fi
+
           jq -r '
             "Hydrotronics API linux-arm64",
             "",
+            "version: \(.version)",
             "commit: \(.commit)",
             "ref: \(.ref)",
             "builtAtUtc: \(.builtAtUtc)",
@@ -103,6 +214,33 @@ jobs:
             release-info.json
           )
 
+          if gh release view "${version}" >/dev/null 2>&1; then
+            gh release delete "${version}" --yes --cleanup-tag=false
+          fi
+
+          # gh creates the semver tag from GITHUB_TOKEN when it is missing.
+          # That token does not trigger this workflow again.
+          create_args=(
+            gh release create "${version}"
+            "${assets[@]}"
+            --target "${GITHUB_SHA}"
+            --latest=true
+            --prerelease=false
+            --title "${version}"
+            --generate-notes
+            --notes-file release-notes.md
+          )
+          if [[ -n "${PREVIOUS_VERSION}" ]]; then
+            create_args+=(--notes-start-tag "${PREVIOUS_VERSION}")
+          fi
+          if git rev-parse -q --verify "refs/tags/${version}" >/dev/null; then
+            create_args+=(--verify-tag)
+          fi
+          "${create_args[@]}"
+
+          # Keep the literal "latest" tag so Pis that still download
+          # /releases/download/latest/ keep updating. --latest=false leaves
+          # GitHub's /releases/latest/download/ pointer on vX.Y.Z.
           if gh release view latest >/dev/null 2>&1; then
             gh release delete latest --yes --cleanup-tag=false
           fi
@@ -112,23 +250,7 @@ jobs:
             "${assets[@]}" \
             --verify-tag \
             --target "${GITHUB_SHA}" \
-            --latest=true \
+            --latest=false \
+            --prerelease=false \
             --title "latest" \
             --notes-file release-notes.md
-
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            version_tag="${GITHUB_REF#refs/tags/}"
-            if [[ ! "${version_tag}" =~ ^v[0-9A-Za-z._+-]+$ ]]; then
-              echo "refusing unexpected tag name: ${version_tag}" >&2
-              exit 1
-            fi
-            if gh release view "${version_tag}" >/dev/null 2>&1; then
-              gh release delete "${version_tag}" --yes --cleanup-tag=false
-            fi
-            gh release create "${version_tag}" \
-              "${assets[@]}" \
-              --verify-tag \
-              --target "${GITHUB_SHA}" \
-              --title "${version_tag}" \
-              --notes-file release-notes.md
-          fi

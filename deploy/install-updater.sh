@@ -18,6 +18,11 @@ Installs:
   /etc/systemd/system/hydrotronics-time-sync.timer
 Passwordless sudo is granted to samual for the updater, and to samual and hydro
 for the time helper only. hydro is the systemd user of hydrotronics.service.
+
+Overrides for tests:
+  HYDROTRONICS_UPDATER_DEST, HYDROTRONICS_SUDOERS_PATH
+  HYDROTRONICS_TIME_DEST, HYDROTRONICS_TIME_SUDOERS_PATH
+  HYDROTRONICS_SYSTEMD_UNIT_DIR
 EOF
 }
 
@@ -36,6 +41,12 @@ if [[ $# -ge 1 && ( "${1}" == "-h" || "${1}" == "--help" ) ]]; then
   usage
   exit 0
 fi
+
+dest="${HYDROTRONICS_UPDATER_DEST:-/usr/local/bin/hydrotronics-update}"
+sudoers_path="${HYDROTRONICS_SUDOERS_PATH:-/etc/sudoers.d/hydrotronics-update}"
+time_dest="${HYDROTRONICS_TIME_DEST:-/usr/local/bin/hydrotronics-time}"
+time_sudoers_path="${HYDROTRONICS_TIME_SUDOERS_PATH:-/etc/sudoers.d/hydrotronics-time}"
+unit_dir="${HYDROTRONICS_SYSTEMD_UNIT_DIR:-/etc/systemd/system}"
 
 downloads=()
 cleanup() {
@@ -56,30 +67,31 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FETCHED=""
 download() {
   local url="$1"
-  local dest
-  dest="$(mktemp)"
-  downloads+=("${dest}")
-  curl -fsSL --retry 5 --retry-delay 2 --retry-connrefused -o "${dest}" "${url}"
-  if [[ ! -s "${dest}" ]]; then
+  local dest_file
+  dest_file="$(mktemp)"
+  downloads+=("${dest_file}")
+  curl -fsSL --retry 5 --retry-delay 2 --retry-connrefused -o "${dest_file}" "${url}"
+  if [[ ! -s "${dest_file}" ]]; then
     echo "downloaded file is empty: ${url}" >&2
     exit 1
   fi
-  FETCHED="${dest}"
+  FETCHED="${dest_file}"
 }
 
 install_program() {
   local src="$1"
-  local dest="$2"
+  local target="$2"
   if [[ ! -f "${src}" ]]; then
     echo "script not found: ${src}" >&2
     exit 1
   fi
   bash -n "${src}"
-  install -o root -g root -m 0755 "${src}" "${dest}"
-  bash -n "${dest}"
-  chown root:root "${dest}"
-  chmod 0755 "${dest}"
-  echo "Installed ${dest}"
+  install -d -o root -g root -m 0755 "$(dirname "${target}")"
+  install -o root -g root -m 0755 "${src}" "${target}"
+  bash -n "${target}"
+  chown root:root "${target}"
+  chmod 0755 "${target}"
+  echo "Installed ${target}"
 }
 
 install_sudoers() {
@@ -88,6 +100,7 @@ install_sudoers() {
   local tmp
   tmp="$(mktemp)"
   downloads+=("${tmp}")
+  install -d -o root -g root -m 0755 "$(dirname "${path}")"
   printf '%s\n' "$@" > "${tmp}"
   visudo -cf "${tmp}"
   install -o root -g root -m 0440 "${tmp}" "${path}"
@@ -107,11 +120,10 @@ install_unit() {
     echo "unit not found: ${src}" >&2
     exit 1
   fi
-  install -o root -g root -m 0644 "${src}" "/etc/systemd/system/${name}"
-  echo "Installed /etc/systemd/system/${name}"
+  install -d -o root -g root -m 0755 "${unit_dir}"
+  install -o root -g root -m 0644 "${src}" "${unit_dir}/${name}"
+  echo "Installed ${unit_dir}/${name}"
 }
-
-install -d -o root -g root -m 0755 /usr/local/bin
 
 repo="https://raw.githubusercontent.com/samualtarpenning/hydrotronics-api/master/deploy"
 updater_src=""
@@ -135,14 +147,13 @@ else
   time_src="${FETCHED}"
 fi
 
-install_program "${updater_src}" /usr/local/bin/hydrotronics-update
-install_program "${time_src}" /usr/local/bin/hydrotronics-time
+install_program "${updater_src}" "${dest}"
+install_program "${time_src}" "${time_dest}"
 
-install_sudoers /etc/sudoers.d/hydrotronics-update \
-  'samual ALL=(root) NOPASSWD: /usr/local/bin/hydrotronics-update'
-install_sudoers /etc/sudoers.d/hydrotronics-time \
-  'samual ALL=(root) NOPASSWD: /usr/local/bin/hydrotronics-time' \
-  'hydro ALL=(root) NOPASSWD: /usr/local/bin/hydrotronics-time'
+install_sudoers "${sudoers_path}" "samual ALL=(root) NOPASSWD: ${dest}"
+install_sudoers "${time_sudoers_path}" \
+  "samual ALL=(root) NOPASSWD: ${time_dest}" \
+  "hydro ALL=(root) NOPASSWD: ${time_dest}"
 
 service_src="${script_dir}/hydrotronics-time-sync.service"
 timer_src="${script_dir}/hydrotronics-time-sync.timer"
@@ -156,15 +167,20 @@ install_unit "${service_src}"
 install_unit "${timer_src}"
 
 if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
-  if systemctl is-enabled chrony.service >/dev/null 2>&1 || systemctl is-enabled chronyd.service >/dev/null 2>&1; then
-    echo "chrony is enabled; leaving systemd-timesyncd alone"
-  elif systemctl cat systemd-timesyncd.service >/dev/null 2>&1; then
-    systemctl enable systemd-timesyncd.service || echo "could not enable systemd-timesyncd" >&2
-    systemctl start systemd-timesyncd.service || true
+  systemd_state="$(systemctl is-system-running 2>/dev/null || true)"
+  if [[ -z "${systemd_state}" || "${systemd_state}" == "offline" ]]; then
+    echo "systemd is not running; installed the timer unit but did not start it"
+  else
+    if systemctl is-enabled chrony.service >/dev/null 2>&1 || systemctl is-enabled chronyd.service >/dev/null 2>&1; then
+      echo "chrony is enabled; leaving systemd-timesyncd alone"
+    elif systemctl cat systemd-timesyncd.service >/dev/null 2>&1; then
+      systemctl enable systemd-timesyncd.service || echo "could not enable systemd-timesyncd" >&2
+      systemctl start systemd-timesyncd.service || true
+    fi
+    systemctl daemon-reload
+    systemctl enable --now hydrotronics-time-sync.timer
+    echo "Enabled hydrotronics-time-sync.timer"
   fi
-  systemctl daemon-reload
-  systemctl enable --now hydrotronics-time-sync.timer
-  echo "Enabled hydrotronics-time-sync.timer"
 else
   echo "systemd is not running; installed the timer unit but did not start it"
 fi
