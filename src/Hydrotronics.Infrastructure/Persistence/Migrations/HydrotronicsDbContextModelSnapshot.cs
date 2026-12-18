@@ -15,7 +15,7 @@ partial class HydrotronicsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217001354_ScreenGaps";
+    public override string LastMigrationId => "20261218170957_SystemTime";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -667,6 +667,12 @@ partial class HydrotronicsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<int>("CultivarType")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("ManualUtcOffsetTicks")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("NtpEnabled")
                     .HasColumnType("INTEGER");
 
                 b.Property<TimeOnly>("PhotoperiodStart")

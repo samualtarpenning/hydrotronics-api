@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Hydrotronics NTP sync on boot and every hour
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=1h
+Persistent=true
+Unit=hydrotronics-time-sync.service
+
+[Install]
+WantedBy=timers.target

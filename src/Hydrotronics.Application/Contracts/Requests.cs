@@ -151,3 +151,10 @@ public sealed class SetActiveStageRequest
     public string StageKey { get; set; } = "";
     public string? CultivarType { get; set; }
 }
+
+public sealed class UpdateSystemTimeRequest
+{
+    public bool? UseNtp { get; set; }
+    public DateTimeOffset? UtcTime { get; set; }
+    public string? TimeZoneId { get; set; }
+}

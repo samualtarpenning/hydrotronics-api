@@ -297,6 +297,8 @@ public sealed class GrowSettings
     public string ActiveStageKey { get; set; } = "vegetative";
     public CultivarType CultivarType { get; set; } = CultivarType.DayNeutral;
     public string TimeZoneId { get; set; } = "America/Chicago";
+    public bool NtpEnabled { get; set; } = true;
+    public long ManualUtcOffsetTicks { get; set; }
     public TimeOnly PhotoperiodStart { get; set; } = new(6, 0);
     public DateTimeOffset? ProfilesImportedAt { get; set; }
     public string? ProfileSchemaVersion { get; set; }

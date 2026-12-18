@@ -28,6 +28,9 @@ public sealed class GuardingLiveNotifier(ILiveNotifier inner, ILogger logger) : 
     public Task SystemStatusAsync(SystemStatusDto status, CancellationToken cancellationToken)
         => Guard(() => inner.SystemStatusAsync(status, cancellationToken), "SystemStatusUpdated", cancellationToken);
 
+    public Task TimeAsync(SystemTimeDto time, CancellationToken cancellationToken)
+        => Guard(() => inner.TimeAsync(time, cancellationToken), "TimeUpdated", cancellationToken);
+
     public Task LatchesAsync(IReadOnlyList<SafetyLatchDto> latches, CancellationToken cancellationToken)
         => Guard(() => inner.LatchesAsync(latches, cancellationToken), "LatchesUpdated", cancellationToken);
 

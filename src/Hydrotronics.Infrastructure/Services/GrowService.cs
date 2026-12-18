@@ -12,6 +12,7 @@ using Hydrotronics.Application.Stages;
 using Hydrotronics.Application.Trends;
 using Hydrotronics.Application.Notifications;
 using Hydrotronics.Application.Text;
+using Hydrotronics.Application.Time;
 using Hydrotronics.Domain;
 using Hydrotronics.Infrastructure.Devices;
 using Hydrotronics.Infrastructure.Notifications;
@@ -36,6 +37,7 @@ public sealed partial class GrowService(
     TimeProvider time,
     IClockTrust clocks,
     ProcessBoot process,
+    ISystemTimeService systemTime,
     ILogger<GrowService> logger)
 {
     private readonly ILiveNotifier _live = new GuardingLiveNotifier(live, logger);
@@ -70,6 +72,7 @@ public sealed partial class GrowService(
             ActiveAlerts = alerts.Select(alert => MapAlert(alert, now)).ToList()
         };
         await FillHomeAsync(dto, devices, readings, settings, isDay, now, cancellationToken);
+        dto.Time = await systemTime.GetAsync(cancellationToken);
         return dto;
     }
 

@@ -73,4 +73,18 @@ public sealed class SystemStatusOptions
     public int SampleIntervalSeconds { get; set; } = 10;
 }
 
+public sealed class TimeSyncOptions
+{
+    public const string Section = "TimeSync";
+
+    /// <summary>How often to recheck a synced or manual clock. Default is one hour.</summary>
+    public int IntervalSeconds { get; set; } = 3600;
+
+    /// <summary>How often to nudge NTP while it is enabled but not synchronized.</summary>
+    public int RetrySeconds { get; set; } = 120;
+
+    /// <summary>Monotonic-versus-server drift that counts as a step correction.</summary>
+    public int ClockJumpSeconds { get; set; } = 120;
+}
+
 public sealed record DataPaths(string DatabasePath);
