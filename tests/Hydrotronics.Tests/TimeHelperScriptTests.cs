@@ -26,6 +26,7 @@ public class TimeHelperScriptTests
         Assert.Contains("visudo -cf", installer, StringComparison.Ordinal);
         Assert.Contains("/usr/sbin/visudo", installer, StringComparison.Ordinal);
         Assert.Contains("chmod 0440", installer, StringComparison.Ordinal);
+        Assert.Contains("printf '%s\\n'", installer, StringComparison.Ordinal);
         Assert.Contains("systemd-timesyncd", installer, StringComparison.Ordinal);
         Assert.Contains("chrony", installer, StringComparison.Ordinal);
         Assert.Contains("hydrotronics-time-sync.timer", installer, StringComparison.Ordinal);
@@ -44,11 +45,13 @@ public class TimeHelperScriptTests
         {
             var source = Path.Combine(dir.FullName, "candidate");
             var installed = Path.Combine(dir.FullName, "hydrotronics");
+            // A raw string ends before the newline that precedes the closing quotes.
+            // sudo-rs visudo rejects the file without that final newline.
             File.WriteAllText(source, """
                 samual ALL=(root) NOPASSWD: /usr/local/bin/hydrotronics-update
                 samual ALL=(root) NOPASSWD: /usr/local/bin/hydrotronics-time
                 hydro ALL=(root) NOPASSWD: /usr/local/bin/hydrotronics-time
-                """);
+                """ + "\n");
             // Ubuntu 26.04's visudo exits 1 for a user-owned 0644 file. Stage the
             // drop-in the way install-updater.sh does, then check that file.
             var visudo = File.Exists("/usr/sbin/visudo") ? "/usr/sbin/visudo" : "visudo";

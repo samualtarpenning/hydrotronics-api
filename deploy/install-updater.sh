@@ -113,6 +113,7 @@ install_sudoers() {
   downloads+=("${tmp}")
   ensure_visudo
   install -d -o root -g root -m 0755 "$(dirname "${path}")"
+  # '%s\n' terminates every rule, including the last. sudo-rs visudo rejects a file with no final newline.
   printf '%s\n' "$@" > "${tmp}"
   # A sudoers drop-in is root:root mode 0440. mktemp is 0600, and a
   # user-owned 0644 candidate makes Ubuntu 26.04's visudo exit 1.
