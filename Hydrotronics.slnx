@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Hydrotronics.Api/Hydrotronics.Api.csproj" />
+    <Project Path="src/Hydrotronics.Application/Hydrotronics.Application.csproj" />
+    <Project Path="src/Hydrotronics.Domain/Hydrotronics.Domain.csproj" />
+    <Project Path="src/Hydrotronics.Infrastructure/Hydrotronics.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Hydrotronics.Tests/Hydrotronics.Tests.csproj" />
+  </Folder>
+</Solution>

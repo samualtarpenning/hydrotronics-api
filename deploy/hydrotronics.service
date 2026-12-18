@@ -1,0 +1,24 @@
+[Unit]
+Description=Hydrotronics API
+After=network-online.target host-metrics.service
+Wants=network-online.target host-metrics.service
+
+[Service]
+Type=simple
+User=hydro
+Group=hydro
+WorkingDirectory=/opt/hydrotronics
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=ASPNETCORE_URLS=http://0.0.0.0:8080
+Environment="ConnectionStrings__Hydrotronics=Data Source=/var/lib/hydrotronics/hydrotronics.db"
+Environment=Auth__ApiKey=replace-me
+Environment=Hydrotronics__Mode=Hardware
+Environment=Hydrotronics__SeedDemo=false
+Environment=HostMetrics__Source=Flask
+Environment=HostMetrics__BaseUrl=http://127.0.0.1:5055
+ExecStart=/opt/hydrotronics/Hydrotronics.Api
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

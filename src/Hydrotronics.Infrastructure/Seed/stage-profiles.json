@@ -1,0 +1,2359 @@
+{
+  "schema_version": "1.0",
+  "title": "Hydroponic strawberry controller - stage profiles",
+  "generated": "2026-12-15",
+  "crop": "Strawberry (Fragaria x ananassa), default day-neutral/everbearing (Albion, San Andreas, Seascape); June-bearer overrides below",
+  "systems": [
+    "substrate (coco/rockwool) drip",
+    "NFT"
+  ],
+  "units": {
+    "temperature": "degC",
+    "ec": "mS/cm (= dS/m)",
+    "do": "mg/L",
+    "ppfd": "umol/m2/s",
+    "dli": "mol/m2/d",
+    "vpd": "kPa"
+  },
+  "conventions": {
+    "null": "null in range/warning/critical means 'no bound on this side'",
+    "basis_values": {
+      "source": "range stated by a cited source",
+      "source-adapted": "cited source gives a related figure that supports the band; exact band edges adjusted by the researcher",
+      "derived": "computed from cited RH/temperature figures (VPD)",
+      "engineering judgment": "no source states the value; chosen by the researcher, tune on site. Sources listed alongside are qualitative or related context only"
+    },
+    "alarm_logic": "Strict inequalities on both sides. Low-side warning when value < warning.low; low-side critical when value < critical.low; high-side warning when value > warning.high; high-side critical when value > critical.high. A value exactly equal to a bound does NOT alarm. Each condition must hold for persistence_s (warning) or critical_persistence_s (critical). An active alarm clears only after the value returns past the bound by the hysteresis amount: low-side clears when value >= bound + hysteresis; high-side clears when value <= bound - hysteresis. null bound = no alarm on that side.",
+    "day_night": "day = lights-on period, night = lights-off period (follow the lighting schedule, not clock time)",
+    "threshold_comparison": {
+      "low_bound": "alarm when value < bound; value == bound is OK",
+      "high_bound": "alarm when value > bound; value == bound is OK",
+      "clear_low": "value >= bound + hysteresis",
+      "clear_high": "value <= bound - hysteresis",
+      "applies_to": "all warning/critical bounds in stages and stage_independent, including end-of-day DLI and daily drain % checks",
+      "boundary_inclusive_exceptions": "Only where text says so explicitly (e.g. sensor-fault plausibility limits, CO2 hard stop)."
+    }
+  },
+  "parameters": {
+    "air_temp_day_c": {
+      "label": "Air temperature, lights on",
+      "unit": "degC",
+      "sensor": "air_temp_rh"
+    },
+    "air_temp_night_c": {
+      "label": "Air temperature, lights off",
+      "unit": "degC",
+      "sensor": "air_temp_rh"
+    },
+    "air_temp_24h_avg_c": {
+      "label": "24-h average air temperature",
+      "unit": "degC",
+      "sensor": "derived"
+    },
+    "solution_temp_c": {
+      "label": "Nutrient solution / root-zone temperature",
+      "unit": "degC",
+      "sensor": "solution_temp"
+    },
+    "substrate_temp_c": {
+      "label": "Substrate temperature (drip systems)",
+      "unit": "degC",
+      "sensor": "substrate_temp"
+    },
+    "rh_day_pct": {
+      "label": "Relative humidity, lights on",
+      "unit": "%RH",
+      "sensor": "air_temp_rh"
+    },
+    "rh_night_pct": {
+      "label": "Relative humidity, lights off",
+      "unit": "%RH",
+      "sensor": "air_temp_rh"
+    },
+    "vpd_day_kpa": {
+      "label": "VPD, lights on (derived from air T and RH)",
+      "unit": "kPa",
+      "sensor": "derived"
+    },
+    "vpd_night_kpa": {
+      "label": "VPD, lights off (derived)",
+      "unit": "kPa",
+      "sensor": "derived"
+    },
+    "ph": {
+      "label": "Nutrient solution pH",
+      "unit": "pH",
+      "sensor": "ph"
+    },
+    "ec_ms_cm": {
+      "label": "Nutrient solution EC (1 dS/m = 1 mS/cm)",
+      "unit": "mS/cm",
+      "sensor": "ec"
+    },
+    "drain_ec_ms_cm": {
+      "label": "Drain/runoff EC (substrate drip, manual or inline)",
+      "unit": "mS/cm",
+      "sensor": "drain_ec_optional"
+    },
+    "do_mg_l": {
+      "label": "Dissolved oxygen",
+      "unit": "mg/L",
+      "sensor": "do"
+    },
+    "co2_ppm": {
+      "label": "CO2",
+      "unit": "ppm",
+      "sensor": "co2"
+    },
+    "voc_index": {
+      "label": "VOC index (relative, unitless)",
+      "unit": "index",
+      "sensor": "voc_optional"
+    },
+    "ppfd_umol": {
+      "label": "PPFD at canopy",
+      "unit": "umol/m2/s",
+      "sensor": "par_optional"
+    },
+    "dli_mol": {
+      "label": "Daily light integral",
+      "unit": "mol/m2/d",
+      "sensor": "derived_or_par"
+    },
+    "photoperiod_h": {
+      "label": "Photoperiod",
+      "unit": "h",
+      "sensor": "schedule"
+    },
+    "irrigations_per_day": {
+      "label": "Drip irrigation events per day (substrate)",
+      "unit": "events/day",
+      "sensor": "schedule"
+    },
+    "dose_ml_per_plant": {
+      "label": "Drip volume per plant per event (substrate)",
+      "unit": "mL",
+      "sensor": "flow_optional"
+    },
+    "daily_volume_ml_per_plant": {
+      "label": "Daily irrigation volume per plant (substrate)",
+      "unit": "mL/plant/day",
+      "sensor": "flow_optional"
+    },
+    "drain_pct": {
+      "label": "Drainage / leachate fraction (substrate)",
+      "unit": "%",
+      "sensor": "manual_or_drain_flow"
+    },
+    "nft_flow_l_min": {
+      "label": "NFT flow per channel",
+      "unit": "L/min",
+      "sensor": "flow_optional"
+    },
+    "reservoir_level_pct": {
+      "label": "Reservoir / NFT tank level",
+      "unit": "%",
+      "sensor": "level"
+    },
+    "air_speed_m_s": {
+      "label": "Leaf-level air speed",
+      "unit": "m/s",
+      "sensor": "none_default"
+    }
+  },
+  "stages": {
+    "propagation": {
+      "name": "Propagation / runners (rooting runner tips or plugs)",
+      "description": "Rooting runner tips/plugs, or DWC runner rooting attached to mother plants. Plants have little root; keep air humid, light moderate, solution dilute.",
+      "parameters": {
+        "air_temp_day_c": {
+          "target": 22.0,
+          "range": [
+            21.0,
+            23.0
+          ],
+          "warning": {
+            "low": 18.0,
+            "high": 26.0
+          },
+          "critical": {
+            "low": 15.0,
+            "high": 30.0
+          },
+          "sources": [
+            "https://cea.cals.cornell.edu/crops/cea-strawberry-runner-propagation-for-deep-water-culture/",
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "source-adapted",
+          "notes": "Cornell DWC runner bench held mother plants at 72 F (22 C) day to promote vegetative growth/runners.",
+          "alarm_when": {
+            "warning": "value < 18 or value > 26",
+            "critical": "value < 15 or value > 30"
+          }
+        },
+        "air_temp_night_c": {
+          "target": 18.0,
+          "range": [
+            17.0,
+            19.0
+          ],
+          "warning": {
+            "low": 14.0,
+            "high": 21.0
+          },
+          "critical": {
+            "low": 10.0,
+            "high": 24.0
+          },
+          "sources": [
+            "https://cea.cals.cornell.edu/crops/cea-strawberry-runner-propagation-for-deep-water-culture/"
+          ],
+          "basis": "source-adapted",
+          "notes": "Cornell mother-plant bench: 65 F night (the bulletin prints '65 C', evidently a typo for F = 18.3 C).",
+          "alarm_when": {
+            "warning": "value < 14 or value > 21",
+            "critical": "value < 10 or value > 24"
+          }
+        },
+        "solution_temp_c": {
+          "target": 19.0,
+          "range": [
+            18.0,
+            21.0
+          ],
+          "warning": {
+            "low": 15.0,
+            "high": 23.0
+          },
+          "critical": {
+            "low": 10.0,
+            "high": 26.0
+          },
+          "sources": [
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf",
+            "https://ccsenet.org/journal/index.php/jas/article/download/57696/31584"
+          ],
+          "basis": "engineering judgment",
+          "notes": "Engineering judgment: no propagation-specific root-zone temperature found; band set around the ~18 C crown/root-zone optimum reported for fruiting plants [S2][S4].",
+          "alarm_when": {
+            "warning": "value < 15 or value > 23",
+            "critical": "value < 10 or value > 26"
+          }
+        },
+        "rh_day_pct": {
+          "target": 85.0,
+          "range": [
+            80.0,
+            95.0
+          ],
+          "warning": {
+            "low": 70.0,
+            "high": 98.0
+          },
+          "critical": {
+            "low": 60.0,
+            "high": null
+          },
+          "sources": [
+            "https://www.greenhousegrower.com/production/from-planting-to-harvesting-the-basics-of-indoor-strawberry-production/"
+          ],
+          "basis": "engineering judgment",
+          "notes": "Engineering judgment: Cornell advises fogging or periodic misting to keep high RH while rooting runner plantlets, especially in the first couple of weeks [S9], but gives no percentage; the 80-95 % band and its alarm bounds are the researcher's choice.",
+          "alarm_when": {
+            "warning": "value < 70 or value > 98",
+            "critical": "value < 60"
+          }
+        },
+        "rh_night_pct": {
+          "target": 85.0,
+          "range": [
+            80.0,
+            95.0
+          ],
+          "warning": {
+            "low": 70.0,
+            "high": 98.0
+          },
+          "critical": {
+            "low": 60.0,
+            "high": null
+          },
+          "sources": [
+            "https://www.greenhousegrower.com/production/from-planting-to-harvesting-the-basics-of-indoor-strawberry-production/"
+          ],
+          "basis": "engineering judgment",
+          "notes": "Engineering judgment: Cornell advises fogging or periodic misting to keep high RH while rooting runner plantlets, especially in the first couple of weeks [S9], but gives no percentage; the 80-95 % band and its alarm bounds are the researcher's choice. Night band copied from the day band (EJ).",
+          "alarm_when": {
+            "warning": "value < 70 or value > 98",
+            "critical": "value < 60"
+          }
+        },
+        "vpd_day_kpa": {
+          "target": 0.4,
+          "range": [
+            0.2,
+            0.6
+          ],
+          "warning": {
+            "low": 0.1,
+            "high": 0.9
+          },
+          "critical": {
+            "low": null,
+            "high": 1.2
+          },
+          "sources": [],
+          "basis": "engineering judgment",
+          "notes": "Derived from the high-RH rooting advice; no strawberry propagation VPD figure found.",
+          "alarm_when": {
+            "warning": "value < 0.1 or value > 0.9",
+            "critical": "value > 1.2"
+          }
+        },
+        "ph": {
+          "target": 5.8,
+          "range": [
+            5.5,
+            6.0
+          ],
+          "warning": {
+            "low": 5.3,
+            "high": 6.3
+          },
+          "critical": {
+            "low": 5.0,
+            "high": 6.8
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 5.3 or value > 6.3",
+            "critical": "value < 5 or value > 6.8"
+          }
+        },
+        "ec_ms_cm": {
+          "target": 0.8,
+          "range": [
+            0.6,
+            1.0
+          ],
+          "warning": {
+            "low": 0.4,
+            "high": 1.2
+          },
+          "critical": {
+            "low": 0.2,
+            "high": 1.5
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/",
+            "https://cea.cals.cornell.edu/crops/cea-strawberry-runner-propagation-for-deep-water-culture/"
+          ],
+          "basis": "engineering judgment",
+          "notes": "Engineering judgment: no source gives a propagation EC band. Related figures: OSU strawberry solutions are ~1.0 dS/m at full strength and OSU uses increased N with NH4 for runner propagation [S1]; Cornell DWC runner tubs started with tap water [S12]. The lower 0.6-1.0 mS/cm band for unrooted tips is the researcher's choice.",
+          "alarm_when": {
+            "warning": "value < 0.4 or value > 1.2",
+            "critical": "value < 0.2 or value > 1.5"
+          }
+        },
+        "do_mg_l": {
+          "target": 8.0,
+          "range": [
+            7.0,
+            null
+          ],
+          "warning": {
+            "low": 6.0,
+            "high": null
+          },
+          "critical": {
+            "low": 5.0,
+            "high": null
+          },
+          "sources": [
+            "https://www.frontiersin.org/journals/plant-science/articles/10.3389/fpls.2026.1829367/full",
+            "https://cea.cals.cornell.edu/crops/cea-strawberry-runner-propagation-for-deep-water-culture/"
+          ],
+          "basis": "source-adapted",
+          "notes": "DWC/NFT propagation: aerate with air stones (Cornell).",
+          "alarm_when": {
+            "warning": "value < 6",
+            "critical": "value < 5"
+          }
+        },
+        "co2_ppm": {
+          "target": null,
+          "range": [
+            400.0,
+            800.0
+          ],
+          "warning": {
+            "low": null,
+            "high": 1000.0
+          },
+          "critical": {
+            "low": null,
+            "high": 1500.0
+          },
+          "sources": [],
+          "basis": "engineering judgment",
+          "notes": "No enrichment needed during rooting; ambient is fine.",
+          "alarm_when": {
+            "warning": "value > 1000",
+            "critical": "value > 1500"
+          },
+          "low_side_alarm_active_when": "none (no low-side CO2 bounds in propagation)"
+        },
+        "ppfd_umol": {
+          "target": 150.0,
+          "range": [
+            100.0,
+            200.0
+          ],
+          "warning": {
+            "low": 50.0,
+            "high": 300.0
+          },
+          "critical": {
+            "low": null,
+            "high": 450.0
+          },
+          "sources": [
+            "https://www.greenhousegrower.com/production/from-planting-to-harvesting-the-basics-of-indoor-strawberry-production/",
+            "https://u.osu.edu/indoorberry/photosynthetic-lighting/"
+          ],
+          "basis": "source-adapted",
+          "notes": "Cornell: shaded environment while rooting; OSU: 100-200 umol typical supplemental PPFD for strawberry.",
+          "alarm_when": {
+            "warning": "value < 50 or value > 300",
+            "critical": "value > 450"
+          }
+        },
+        "dli_mol": {
+          "target": 8.0,
+          "range": [
+            6.0,
+            12.0
+          ],
+          "warning": {
+            "low": 4.0,
+            "high": 15.0
+          },
+          "critical": {
+            "low": null,
+            "high": 20.0
+          },
+          "sources": [],
+          "basis": "engineering judgment",
+          "alarm_when": {
+            "warning": "value < 4 or value > 15",
+            "critical": "value > 20"
+          }
+        },
+        "photoperiod_h": {
+          "target": 14.0,
+          "range": [
+            14.0,
+            16.0
+          ],
+          "warning": {
+            "low": null,
+            "high": null
+          },
+          "critical": {
+            "low": null,
+            "high": null
+          },
+          "sources": [
+            "https://cea.cals.cornell.edu/crops/cea-strawberry-runner-propagation-for-deep-water-culture/"
+          ],
+          "basis": "source",
+          "notes": "Cornell mother plants: HPS to maintain 14 h daylight. For June-bearer runner production long days favour runners (general horticulture; not separately sourced here).",
+          "alarm_when": {
+            "warning": "no alarm",
+            "critical": "no alarm"
+          }
+        },
+        "irrigations_per_day": {
+          "target": null,
+          "range": [
+            null,
+            null
+          ],
+          "warning": {
+            "low": null,
+            "high": null
+          },
+          "critical": {
+            "low": null,
+            "high": null
+          },
+          "sources": [
+            "https://cea.cals.cornell.edu/crops/cea-strawberry-runner-propagation-for-deep-water-culture/"
+          ],
+          "basis": "source",
+          "notes": "Cornell mother plants in substrate irrigated every 12 h; rooting tips are misted (Cornell GG). Plug misting frequency is timer-based and grower-specific.",
+          "alarm_when": {
+            "warning": "no alarm",
+            "critical": "no alarm"
+          }
+        }
+      }
+    },
+    "vegetative": {
+      "name": "Vegetative (establishment after transplant, before/around first flowers)",
+      "description": "Plants building leaf area and crown; OSU suggests at least 5 fully developed new leaves and 1 cm crown before letting flowers set fruit on small transplants.",
+      "parameters": {
+        "air_temp_day_c": {
+          "target": 22.0,
+          "range": [
+            20.0,
+            24.0
+          ],
+          "warning": {
+            "low": 17.0,
+            "high": 27.0
+          },
+          "critical": {
+            "low": 14.0,
+            "high": 30.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 17 or value > 27",
+            "critical": "value < 14 or value > 30"
+          }
+        },
+        "air_temp_night_c": {
+          "target": 15.0,
+          "range": [
+            13.0,
+            17.0
+          ],
+          "warning": {
+            "low": 10.0,
+            "high": 19.0
+          },
+          "critical": {
+            "low": 6.0,
+            "high": 22.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://www.greenhousegrower.com/production/from-planting-to-harvesting-the-basics-of-indoor-strawberry-production/"
+          ],
+          "basis": "engineering judgment",
+          "notes": "Engineering judgment: no vegetative-stage night temperature found; 13-17 C is set warmer than the fruiting night range because fruit quality is not yet at stake, keeping the 24-h average near 18 C [S2].",
+          "alarm_when": {
+            "warning": "value < 10 or value > 19",
+            "critical": "value < 6 or value > 22"
+          }
+        },
+        "air_temp_24h_avg_c": {
+          "target": 18.0,
+          "range": [
+            17.0,
+            19.0
+          ],
+          "warning": {
+            "low": 15.0,
+            "high": 21.0
+          },
+          "critical": {
+            "low": 13.0,
+            "high": 24.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 15 or value > 21",
+            "critical": "value < 13 or value > 24"
+          }
+        },
+        "solution_temp_c": {
+          "target": 18.0,
+          "range": [
+            17.0,
+            20.0
+          ],
+          "warning": {
+            "low": 14.0,
+            "high": 23.0
+          },
+          "critical": {
+            "low": 10.0,
+            "high": 26.0
+          },
+          "sources": [
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf",
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://ccsenet.org/journal/index.php/jas/article/download/57696/31584"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 14 or value > 23",
+            "critical": "value < 10 or value > 26"
+          }
+        },
+        "substrate_temp_c": {
+          "target": 18.0,
+          "range": [
+            17.0,
+            20.0
+          ],
+          "warning": {
+            "low": 14.0,
+            "high": 23.0
+          },
+          "critical": {
+            "low": 10.0,
+            "high": 26.0
+          },
+          "sources": [
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf",
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 14 or value > 23",
+            "critical": "value < 10 or value > 26"
+          }
+        },
+        "rh_day_pct": {
+          "target": 60.0,
+          "range": [
+            50.0,
+            70.0
+          ],
+          "warning": {
+            "low": 40.0,
+            "high": 80.0
+          },
+          "critical": {
+            "low": 30.0,
+            "high": 90.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 40 or value > 80",
+            "critical": "value < 30 or value > 90"
+          }
+        },
+        "rh_night_pct": {
+          "target": 80.0,
+          "range": [
+            70.0,
+            88.0
+          ],
+          "warning": {
+            "low": 60.0,
+            "high": 93.0
+          },
+          "critical": {
+            "low": 50.0,
+            "high": 97.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 60 or value > 93",
+            "critical": "value < 50 or value > 97"
+          }
+        },
+        "vpd_day_kpa": {
+          "target": 1.0,
+          "range": [
+            0.8,
+            1.2
+          ],
+          "warning": {
+            "low": 0.5,
+            "high": 1.5
+          },
+          "critical": {
+            "low": 0.3,
+            "high": 1.9
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "derived",
+          "notes": "Computed from OSU day RH 40-60% at 20-24 C; engineering choice to control on VPD.",
+          "alarm_when": {
+            "warning": "value < 0.5 or value > 1.5",
+            "critical": "value < 0.3 or value > 1.9"
+          }
+        },
+        "vpd_night_kpa": {
+          "target": 0.35,
+          "range": [
+            0.2,
+            0.5
+          ],
+          "warning": {
+            "low": 0.1,
+            "high": 0.8
+          },
+          "critical": {
+            "low": null,
+            "high": 1.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "derived",
+          "alarm_when": {
+            "warning": "value < 0.1 or value > 0.8",
+            "critical": "value > 1"
+          }
+        },
+        "ph": {
+          "target": 5.8,
+          "range": [
+            5.5,
+            6.0
+          ],
+          "warning": {
+            "low": 5.3,
+            "high": 6.3
+          },
+          "critical": {
+            "low": 5.0,
+            "high": 6.8
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/",
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 5.3 or value > 6.3",
+            "critical": "value < 5 or value > 6.8"
+          }
+        },
+        "ec_ms_cm": {
+          "target": 1.0,
+          "range": [
+            0.8,
+            1.2
+          ],
+          "warning": {
+            "low": 0.6,
+            "high": 1.4
+          },
+          "critical": {
+            "low": 0.4,
+            "high": 1.8
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/",
+            "https://www.greenhousegrower.com/production/from-planting-to-harvesting-the-basics-of-indoor-strawberry-production/"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 0.6 or value > 1.4",
+            "critical": "value < 0.4 or value > 1.8"
+          }
+        },
+        "do_mg_l": {
+          "target": 8.0,
+          "range": [
+            7.0,
+            null
+          ],
+          "warning": {
+            "low": 6.0,
+            "high": null
+          },
+          "critical": {
+            "low": 5.0,
+            "high": null
+          },
+          "sources": [
+            "https://www.frontiersin.org/journals/plant-science/articles/10.3389/fpls.2026.1829367/full"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 6",
+            "critical": "value < 5"
+          }
+        },
+        "co2_ppm": {
+          "target": null,
+          "range": [
+            400.0,
+            1000.0
+          ],
+          "warning": {
+            "low": 350.0,
+            "high": 1200.0
+          },
+          "critical": {
+            "low": 250.0,
+            "high": 2000.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "source-adapted",
+          "notes": "Enrichment optional in vegetative stage.",
+          "alarm_when": {
+            "warning": "value < 350 or value > 1200",
+            "critical": "value < 250 or value > 2000"
+          },
+          "low_side_alarm_active_when": "lights on only (low CO2 at night is normal and not alarmed)"
+        },
+        "ppfd_umol": {
+          "target": 250.0,
+          "range": [
+            200.0,
+            350.0
+          ],
+          "warning": {
+            "low": 150.0,
+            "high": 450.0
+          },
+          "critical": {
+            "low": 100.0,
+            "high": 600.0
+          },
+          "sources": [
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf",
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC9965992/",
+            "https://u.osu.edu/indoorberry/photosynthetic-lighting/"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 150 or value > 450",
+            "critical": "value < 100 or value > 600"
+          }
+        },
+        "dli_mol": {
+          "target": 14.0,
+          "range": [
+            12.0,
+            20.0
+          ],
+          "warning": {
+            "low": 10.0,
+            "high": 25.0
+          },
+          "critical": {
+            "low": 6.0,
+            "high": 30.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://u.osu.edu/indoorberry/photosynthetic-lighting/"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 10 or value > 25",
+            "critical": "value < 6 or value > 30"
+          }
+        },
+        "photoperiod_h": {
+          "target": 16.0,
+          "range": [
+            14.0,
+            16.0
+          ],
+          "warning": {
+            "low": 12.0,
+            "high": 18.0
+          },
+          "critical": {
+            "low": null,
+            "high": 20.0
+          },
+          "sources": [
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC9965992/",
+            "https://u.osu.edu/indoorberry/flowering-basics/"
+          ],
+          "basis": "source-adapted",
+          "notes": "Day-neutral/everbearing: 16 h gave earlier flowering and more fruit in 'Albion' indoor study. June-bearers: see cultivar_notes.",
+          "alarm_when": {
+            "warning": "value < 12 or value > 18",
+            "critical": "value > 20"
+          }
+        },
+        "irrigations_per_day": {
+          "target": 6.0,
+          "range": [
+            4.0,
+            8.0
+          ],
+          "warning": {
+            "low": 2.0,
+            "high": 12.0
+          },
+          "critical": {
+            "low": null,
+            "high": null
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/",
+            "https://www.greenhousegrower.com/production/from-planting-to-harvesting-the-basics-of-indoor-strawberry-production/"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 2 or value > 12",
+            "critical": "no alarm"
+          }
+        },
+        "dose_ml_per_plant": {
+          "target": 33.0,
+          "range": [
+            30.0,
+            50.0
+          ],
+          "warning": {
+            "low": null,
+            "high": null
+          },
+          "critical": {
+            "low": null,
+            "high": null
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/",
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "no alarm",
+            "critical": "no alarm"
+          }
+        },
+        "drain_pct": {
+          "target": 25.0,
+          "range": [
+            20.0,
+            30.0
+          ],
+          "warning": {
+            "low": 10.0,
+            "high": 40.0
+          },
+          "critical": {
+            "low": 5.0,
+            "high": 50.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/",
+            "https://www.greenhousegrower.com/production/from-planting-to-harvesting-the-basics-of-indoor-strawberry-production/"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 10 or value > 40",
+            "critical": "value < 5 or value > 50"
+          }
+        }
+      }
+    },
+    "flowering": {
+      "name": "Flower induction / flowering (first open flowers to first fruit set)",
+      "description": "Day-neutral/everbearing: photoperiod-insensitive to facultative long-day; long days (16 h) accelerated flowering in 'Albion'. June-bearers: flower induction needs daylength at or below the cultivar critical photoperiod (13-14 h for tested N. American short-day cultivars) for ~4-5 weeks.",
+      "parameters": {
+        "air_temp_day_c": {
+          "target": 21.0,
+          "range": [
+            20.0,
+            23.0
+          ],
+          "warning": {
+            "low": 17.0,
+            "high": 26.0
+          },
+          "critical": {
+            "low": 14.0,
+            "high": 29.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "source-adapted",
+          "notes": "Day temperature affects flowering as well as photosynthesis (OSU).",
+          "alarm_when": {
+            "warning": "value < 17 or value > 26",
+            "critical": "value < 14 or value > 29"
+          }
+        },
+        "air_temp_night_c": {
+          "target": 12.0,
+          "range": [
+            10.0,
+            14.0
+          ],
+          "warning": {
+            "low": 8.0,
+            "high": 16.0
+          },
+          "critical": {
+            "low": 5.0,
+            "high": 19.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 8 or value > 16",
+            "critical": "value < 5 or value > 19"
+          }
+        },
+        "air_temp_24h_avg_c": {
+          "target": 18.0,
+          "range": [
+            17.0,
+            19.0
+          ],
+          "warning": {
+            "low": 15.0,
+            "high": 21.0
+          },
+          "critical": {
+            "low": 13.0,
+            "high": 24.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://u.osu.edu/indoorberry/flowering-basics/"
+          ],
+          "basis": "source",
+          "notes": "Warm averages (~26 C) delayed flowering of short-day 'Chandler' (OSU).",
+          "alarm_when": {
+            "warning": "value < 15 or value > 21",
+            "critical": "value < 13 or value > 24"
+          }
+        },
+        "solution_temp_c": {
+          "target": 18.0,
+          "range": [
+            17.0,
+            20.0
+          ],
+          "warning": {
+            "low": 14.0,
+            "high": 23.0
+          },
+          "critical": {
+            "low": 10.0,
+            "high": 26.0
+          },
+          "sources": [
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf",
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 14 or value > 23",
+            "critical": "value < 10 or value > 26"
+          }
+        },
+        "substrate_temp_c": {
+          "target": 18.0,
+          "range": [
+            17.0,
+            20.0
+          ],
+          "warning": {
+            "low": 14.0,
+            "high": 23.0
+          },
+          "critical": {
+            "low": 10.0,
+            "high": 26.0
+          },
+          "sources": [
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf",
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 14 or value > 23",
+            "critical": "value < 10 or value > 26"
+          }
+        },
+        "rh_day_pct": {
+          "target": 60.0,
+          "range": [
+            50.0,
+            70.0
+          ],
+          "warning": {
+            "low": 40.0,
+            "high": 80.0
+          },
+          "critical": {
+            "low": 30.0,
+            "high": 90.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf"
+          ],
+          "basis": "source",
+          "notes": "Keep flowers dry; avoid condensation on flowers (Botrytis risk, PSU).",
+          "alarm_when": {
+            "warning": "value < 40 or value > 80",
+            "critical": "value < 30 or value > 90"
+          }
+        },
+        "rh_night_pct": {
+          "target": 80.0,
+          "range": [
+            70.0,
+            88.0
+          ],
+          "warning": {
+            "low": 60.0,
+            "high": 93.0
+          },
+          "critical": {
+            "low": 50.0,
+            "high": 97.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 60 or value > 93",
+            "critical": "value < 50 or value > 97"
+          }
+        },
+        "vpd_day_kpa": {
+          "target": 1.0,
+          "range": [
+            0.8,
+            1.2
+          ],
+          "warning": {
+            "low": 0.5,
+            "high": 1.5
+          },
+          "critical": {
+            "low": 0.3,
+            "high": 1.9
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "derived",
+          "alarm_when": {
+            "warning": "value < 0.5 or value > 1.5",
+            "critical": "value < 0.3 or value > 1.9"
+          }
+        },
+        "vpd_night_kpa": {
+          "target": 0.35,
+          "range": [
+            0.2,
+            0.5
+          ],
+          "warning": {
+            "low": 0.1,
+            "high": 0.8
+          },
+          "critical": {
+            "low": null,
+            "high": 1.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "derived",
+          "alarm_when": {
+            "warning": "value < 0.1 or value > 0.8",
+            "critical": "value > 1"
+          }
+        },
+        "ph": {
+          "target": 5.8,
+          "range": [
+            5.5,
+            6.0
+          ],
+          "warning": {
+            "low": 5.3,
+            "high": 6.3
+          },
+          "critical": {
+            "low": 5.0,
+            "high": 6.8
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 5.3 or value > 6.3",
+            "critical": "value < 5 or value > 6.8"
+          }
+        },
+        "ec_ms_cm": {
+          "target": 1.0,
+          "range": [
+            0.9,
+            1.2
+          ],
+          "warning": {
+            "low": 0.6,
+            "high": 1.4
+          },
+          "critical": {
+            "low": 0.4,
+            "high": 1.8
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/",
+            "https://www.greenhousegrower.com/production/from-planting-to-harvesting-the-basics-of-indoor-strawberry-production/"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 0.6 or value > 1.4",
+            "critical": "value < 0.4 or value > 1.8"
+          }
+        },
+        "do_mg_l": {
+          "target": 8.0,
+          "range": [
+            7.0,
+            null
+          ],
+          "warning": {
+            "low": 6.0,
+            "high": null
+          },
+          "critical": {
+            "low": 5.0,
+            "high": null
+          },
+          "sources": [
+            "https://www.frontiersin.org/journals/plant-science/articles/10.3389/fpls.2026.1829367/full"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 6",
+            "critical": "value < 5"
+          }
+        },
+        "co2_ppm": {
+          "target": 900.0,
+          "range": [
+            800.0,
+            1000.0
+          ],
+          "warning": {
+            "low": 400.0,
+            "high": 1200.0
+          },
+          "critical": {
+            "low": 250.0,
+            "high": 2000.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://www.hst-j.org/articles/xml/aLXJ/"
+          ],
+          "basis": "source-adapted",
+          "notes": "Enrich only with lights on and exhaust off.",
+          "alarm_when": {
+            "warning": "value < 400 or value > 1200",
+            "critical": "value < 250 or value > 2000"
+          },
+          "low_side_alarm_active_when": "lights on only (low CO2 at night is normal and not alarmed)"
+        },
+        "ppfd_umol": {
+          "target": 300.0,
+          "range": [
+            250.0,
+            350.0
+          ],
+          "warning": {
+            "low": 150.0,
+            "high": 450.0
+          },
+          "critical": {
+            "low": 100.0,
+            "high": 600.0
+          },
+          "sources": [
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf",
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC9965992/"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 150 or value > 450",
+            "critical": "value < 100 or value > 600"
+          }
+        },
+        "dli_mol": {
+          "target": 17.0,
+          "range": [
+            12.0,
+            22.0
+          ],
+          "warning": {
+            "low": 10.0,
+            "high": 26.0
+          },
+          "critical": {
+            "low": 6.0,
+            "high": 30.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://thetransfarmationproject.org/wp-content/uploads/2025/02/Indoor-Strawberry-Production.pdf"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 10 or value > 26",
+            "critical": "value < 6 or value > 30"
+          }
+        },
+        "photoperiod_h": {
+          "target": 16.0,
+          "range": [
+            14.0,
+            16.0
+          ],
+          "warning": {
+            "low": 12.0,
+            "high": 18.0
+          },
+          "critical": {
+            "low": null,
+            "high": 20.0
+          },
+          "sources": [
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC9965992/",
+            "https://u.osu.edu/indoorberry/flowering-basics/"
+          ],
+          "basis": "source-adapted",
+          "notes": "Day-neutral default. June-bearer induction: <=13 h (see cultivar_notes).",
+          "alarm_when": {
+            "warning": "value < 12 or value > 18",
+            "critical": "value > 20"
+          }
+        },
+        "irrigations_per_day": {
+          "target": 8.0,
+          "range": [
+            6.0,
+            12.0
+          ],
+          "warning": {
+            "low": 3.0,
+            "high": 16.0
+          },
+          "critical": {
+            "low": null,
+            "high": null
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 3 or value > 16",
+            "critical": "no alarm"
+          }
+        },
+        "dose_ml_per_plant": {
+          "target": 33.0,
+          "range": [
+            30.0,
+            50.0
+          ],
+          "warning": {
+            "low": null,
+            "high": null
+          },
+          "critical": {
+            "low": null,
+            "high": null
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "no alarm",
+            "critical": "no alarm"
+          }
+        },
+        "drain_pct": {
+          "target": 25.0,
+          "range": [
+            20.0,
+            30.0
+          ],
+          "warning": {
+            "low": 10.0,
+            "high": 40.0
+          },
+          "critical": {
+            "low": 5.0,
+            "high": 50.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 10 or value > 40",
+            "critical": "value < 5 or value > 50"
+          }
+        }
+      }
+    },
+    "fruiting": {
+      "name": "Fruiting (fruit set through harvest)",
+      "description": "Cool nights for fruit size and flavour; manage night humidity for tipburn without inviting Botrytis.",
+      "parameters": {
+        "air_temp_day_c": {
+          "target": 21.0,
+          "range": [
+            20.0,
+            24.0
+          ],
+          "warning": {
+            "low": 17.0,
+            "high": 27.0
+          },
+          "critical": {
+            "low": 14.0,
+            "high": 30.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 17 or value > 27",
+            "critical": "value < 14 or value > 30"
+          }
+        },
+        "air_temp_night_c": {
+          "target": 11.0,
+          "range": [
+            10.0,
+            12.0
+          ],
+          "warning": {
+            "low": 8.0,
+            "high": 15.0
+          },
+          "critical": {
+            "low": 4.0,
+            "high": 18.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf",
+            "https://www.greenhousegrower.com/production/from-planting-to-harvesting-the-basics-of-indoor-strawberry-production/"
+          ],
+          "basis": "source",
+          "notes": "Nights above 16-18 C raise acidity and cut sugar:acid ratio (OSU).",
+          "alarm_when": {
+            "warning": "value < 8 or value > 15",
+            "critical": "value < 4 or value > 18"
+          }
+        },
+        "air_temp_24h_avg_c": {
+          "target": 18.0,
+          "range": [
+            17.0,
+            19.0
+          ],
+          "warning": {
+            "low": 15.0,
+            "high": 20.0
+          },
+          "critical": {
+            "low": 12.0,
+            "high": 23.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 15 or value > 20",
+            "critical": "value < 12 or value > 23"
+          }
+        },
+        "solution_temp_c": {
+          "target": 18.0,
+          "range": [
+            16.0,
+            20.0
+          ],
+          "warning": {
+            "low": 13.0,
+            "high": 23.0
+          },
+          "critical": {
+            "low": 8.0,
+            "high": 26.0
+          },
+          "sources": [
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf",
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://ccsenet.org/journal/index.php/jas/article/download/57696/31584"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 13 or value > 23",
+            "critical": "value < 8 or value > 26"
+          }
+        },
+        "substrate_temp_c": {
+          "target": 18.0,
+          "range": [
+            16.0,
+            20.0
+          ],
+          "warning": {
+            "low": 13.0,
+            "high": 23.0
+          },
+          "critical": {
+            "low": 8.0,
+            "high": 26.0
+          },
+          "sources": [
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf",
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 13 or value > 23",
+            "critical": "value < 8 or value > 26"
+          }
+        },
+        "rh_day_pct": {
+          "target": 60.0,
+          "range": [
+            50.0,
+            70.0
+          ],
+          "warning": {
+            "low": 40.0,
+            "high": 80.0
+          },
+          "critical": {
+            "low": 30.0,
+            "high": 90.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf",
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 40 or value > 80",
+            "critical": "value < 30 or value > 90"
+          }
+        },
+        "rh_night_pct": {
+          "target": 80.0,
+          "range": [
+            70.0,
+            88.0
+          ],
+          "warning": {
+            "low": 60.0,
+            "high": 93.0
+          },
+          "critical": {
+            "low": 50.0,
+            "high": 97.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf",
+            "https://u.osu.edu/indoorberry/tip-burn/"
+          ],
+          "basis": "source-adapted",
+          "notes": "Plus optional tipburn-prevention window: >=3 h at ~95% RH inside canopy on 2-3 consecutive nights, then 2 nights/week without (OSU).",
+          "alarm_when": {
+            "warning": "value < 60 or value > 93",
+            "critical": "value < 50 or value > 97"
+          }
+        },
+        "vpd_day_kpa": {
+          "target": 1.0,
+          "range": [
+            0.8,
+            1.2
+          ],
+          "warning": {
+            "low": 0.5,
+            "high": 1.5
+          },
+          "critical": {
+            "low": 0.3,
+            "high": 1.9
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/"
+          ],
+          "basis": "derived",
+          "alarm_when": {
+            "warning": "value < 0.5 or value > 1.5",
+            "critical": "value < 0.3 or value > 1.9"
+          }
+        },
+        "vpd_night_kpa": {
+          "target": 0.3,
+          "range": [
+            0.15,
+            0.5
+          ],
+          "warning": {
+            "low": 0.08,
+            "high": 0.8
+          },
+          "critical": {
+            "low": null,
+            "high": 1.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/tip-burn/",
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf"
+          ],
+          "basis": "derived",
+          "alarm_when": {
+            "warning": "value < 0.08 or value > 0.8",
+            "critical": "value > 1"
+          }
+        },
+        "ph": {
+          "target": 5.8,
+          "range": [
+            5.5,
+            6.0
+          ],
+          "warning": {
+            "low": 5.3,
+            "high": 6.3
+          },
+          "critical": {
+            "low": 5.0,
+            "high": 6.8
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/",
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 5.3 or value > 6.3",
+            "critical": "value < 5 or value > 6.8"
+          }
+        },
+        "ec_ms_cm": {
+          "target": 1.0,
+          "range": [
+            0.9,
+            1.2
+          ],
+          "warning": {
+            "low": 0.6,
+            "high": 1.4
+          },
+          "critical": {
+            "low": 0.4,
+            "high": 1.8
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/",
+            "https://www.greenhousegrower.com/production/from-planting-to-harvesting-the-basics-of-indoor-strawberry-production/",
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf"
+          ],
+          "basis": "source",
+          "notes": "Flush root zone with water if root-zone EC exceeds 1.2 (OSU). Indoor DWC 'Albion' study ran EC ~1.7-2.4 successfully - see uncertainties.",
+          "alarm_when": {
+            "warning": "value < 0.6 or value > 1.4",
+            "critical": "value < 0.4 or value > 1.8"
+          }
+        },
+        "drain_ec_ms_cm": {
+          "target": null,
+          "range": [
+            null,
+            1.2
+          ],
+          "warning": {
+            "low": null,
+            "high": 1.5
+          },
+          "critical": {
+            "low": null,
+            "high": 2.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/"
+          ],
+          "basis": "source-adapted",
+          "notes": "Upper bounds only.",
+          "alarm_when": {
+            "warning": "value > 1.5",
+            "critical": "value > 2"
+          }
+        },
+        "do_mg_l": {
+          "target": 8.0,
+          "range": [
+            7.0,
+            null
+          ],
+          "warning": {
+            "low": 6.0,
+            "high": null
+          },
+          "critical": {
+            "low": 5.0,
+            "high": null
+          },
+          "sources": [
+            "https://www.frontiersin.org/journals/plant-science/articles/10.3389/fpls.2026.1829367/full"
+          ],
+          "basis": "source-adapted",
+          "notes": "Strawberry-specific DO threshold not established; NFT channel outlets can drop to ~2.9 mg/L.",
+          "alarm_when": {
+            "warning": "value < 6",
+            "critical": "value < 5"
+          }
+        },
+        "co2_ppm": {
+          "target": 900.0,
+          "range": [
+            800.0,
+            1000.0
+          ],
+          "warning": {
+            "low": 400.0,
+            "high": 1200.0
+          },
+          "critical": {
+            "low": 250.0,
+            "high": 2000.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://www.hst-j.org/articles/xml/aLXJ/"
+          ],
+          "basis": "source-adapted",
+          "notes": "OSU: typical greenhouse enrichment 1,000-1,500 ppm; keep default <=1,000 ppm for indoor rooms where people work.",
+          "alarm_when": {
+            "warning": "value < 400 or value > 1200",
+            "critical": "value < 250 or value > 2000"
+          },
+          "low_side_alarm_active_when": "lights on only (low CO2 at night is normal and not alarmed)"
+        },
+        "ppfd_umol": {
+          "target": 300.0,
+          "range": [
+            250.0,
+            400.0
+          ],
+          "warning": {
+            "low": 150.0,
+            "high": 500.0
+          },
+          "critical": {
+            "low": 100.0,
+            "high": 700.0
+          },
+          "sources": [
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf",
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC9965992/",
+            "https://u.osu.edu/indoorberry/photosynthetic-lighting/"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 150 or value > 500",
+            "critical": "value < 100 or value > 700"
+          }
+        },
+        "dli_mol": {
+          "target": 20.0,
+          "range": [
+            15.0,
+            25.0
+          ],
+          "warning": {
+            "low": 12.0,
+            "high": 28.0
+          },
+          "critical": {
+            "low": 8.0,
+            "high": 30.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/environment/",
+            "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 12 or value > 28",
+            "critical": "value < 8 or value > 30"
+          }
+        },
+        "photoperiod_h": {
+          "target": 16.0,
+          "range": [
+            14.0,
+            16.0
+          ],
+          "warning": {
+            "low": 12.0,
+            "high": 18.0
+          },
+          "critical": {
+            "low": null,
+            "high": 20.0
+          },
+          "sources": [
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC9965992/",
+            "https://u.osu.edu/indoorberry/flowering-basics/"
+          ],
+          "basis": "source-adapted",
+          "alarm_when": {
+            "warning": "value < 12 or value > 18",
+            "critical": "value > 20"
+          }
+        },
+        "irrigations_per_day": {
+          "target": 9.0,
+          "range": [
+            6.0,
+            12.0
+          ],
+          "warning": {
+            "low": 4.0,
+            "high": 16.0
+          },
+          "critical": {
+            "low": 2.0,
+            "high": null
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/",
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 4 or value > 16",
+            "critical": "value < 2"
+          }
+        },
+        "dose_ml_per_plant": {
+          "target": 33.0,
+          "range": [
+            30.0,
+            50.0
+          ],
+          "warning": {
+            "low": null,
+            "high": null
+          },
+          "critical": {
+            "low": null,
+            "high": null
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/",
+            "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "no alarm",
+            "critical": "no alarm"
+          }
+        },
+        "daily_volume_ml_per_plant": {
+          "target": 300.0,
+          "range": [
+            200.0,
+            400.0
+          ],
+          "warning": {
+            "low": 120.0,
+            "high": 600.0
+          },
+          "critical": {
+            "low": null,
+            "high": null
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/"
+          ],
+          "basis": "source",
+          "notes": "Winter/spring greenhouse crop; indoor values depend on DLI/VPD.",
+          "alarm_when": {
+            "warning": "value < 120 or value > 600",
+            "critical": "no alarm"
+          }
+        },
+        "drain_pct": {
+          "target": 25.0,
+          "range": [
+            20.0,
+            30.0
+          ],
+          "warning": {
+            "low": 10.0,
+            "high": 40.0
+          },
+          "critical": {
+            "low": 5.0,
+            "high": 50.0
+          },
+          "sources": [
+            "https://u.osu.edu/indoorberry/fertigation/",
+            "https://www.greenhousegrower.com/production/from-planting-to-harvesting-the-basics-of-indoor-strawberry-production/"
+          ],
+          "basis": "source",
+          "alarm_when": {
+            "warning": "value < 10 or value > 40",
+            "critical": "value < 5 or value > 50"
+          }
+        },
+        "nft_flow_l_min": {
+          "target": 1.0,
+          "range": [
+            1.0,
+            2.0
+          ],
+          "warning": {
+            "low": 0.5,
+            "high": 2.5
+          },
+          "critical": {
+            "low": 0.2,
+            "high": 3.0
+          },
+          "sources": [
+            "https://www.frontiersin.org/journals/plant-science/articles/10.3389/fpls.2026.1829367/full"
+          ],
+          "basis": "source",
+          "notes": "General NFT standard ~1 L/min per channel, max ~2 L/min.",
+          "alarm_when": {
+            "warning": "value < 0.5 or value > 2.5",
+            "critical": "value < 0.2 or value > 3"
+          }
+        }
+      }
+    }
+  },
+  "stage_independent": {
+    "reservoir_level_pct": {
+      "target": 80.0,
+      "range": [
+        50.0,
+        95.0
+      ],
+      "warning": {
+        "low": 35.0,
+        "high": 98.0
+      },
+      "critical": {
+        "low": 20.0,
+        "high": null
+      },
+      "sources": [],
+      "basis": "engineering judgment",
+      "notes": "Percent of usable tank volume; low-low must stay above pump intake + margin.",
+      "alarm_when": {
+        "warning": "value < 35 or value > 98",
+        "critical": "value < 20"
+      }
+    },
+    "air_speed_m_s": {
+      "target": 0.5,
+      "range": [
+        0.2,
+        1.0
+      ],
+      "warning": {
+        "low": 0.1,
+        "high": 1.5
+      },
+      "critical": {
+        "low": null,
+        "high": 2.0
+      },
+      "sources": [
+        "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf"
+      ],
+      "basis": "source",
+      "notes": "Forced-ventilation air speed 0.2-1 m/s (general CEA slide).",
+      "alarm_when": {
+        "warning": "value < 0.1 or value > 1.5",
+        "critical": "value > 2"
+      }
+    },
+    "voc_index": {
+      "target": 100.0,
+      "range": [
+        null,
+        150.0
+      ],
+      "warning": {
+        "low": null,
+        "high": 250.0
+      },
+      "critical": {
+        "low": null,
+        "high": 350.0
+      },
+      "sources": [],
+      "basis": "engineering judgment",
+      "notes": "Relative index (SGP40 VOC Index baseline ~100); trend alarm only, not a concentration.",
+      "alarm_when": {
+        "warning": "value > 250",
+        "critical": "value > 350"
+      }
+    }
+  },
+  "alarm_dynamics": {
+    "air_temp_day_c": {
+      "hysteresis": 0.5,
+      "persistence_s": 300,
+      "critical_persistence_s": 120,
+      "unit": "degC"
+    },
+    "air_temp_night_c": {
+      "hysteresis": 0.5,
+      "persistence_s": 300,
+      "critical_persistence_s": 120,
+      "unit": "degC"
+    },
+    "solution_temp_c": {
+      "hysteresis": 0.3,
+      "persistence_s": 600,
+      "critical_persistence_s": 300,
+      "unit": "degC"
+    },
+    "substrate_temp_c": {
+      "hysteresis": 0.3,
+      "persistence_s": 600,
+      "critical_persistence_s": 300,
+      "unit": "degC"
+    },
+    "rh_day_pct": {
+      "hysteresis": 3,
+      "persistence_s": 600,
+      "critical_persistence_s": 300,
+      "unit": "%RH"
+    },
+    "rh_night_pct": {
+      "hysteresis": 3,
+      "persistence_s": 900,
+      "critical_persistence_s": 300,
+      "unit": "%RH"
+    },
+    "vpd_day_kpa": {
+      "hysteresis": 0.05,
+      "persistence_s": 600,
+      "critical_persistence_s": 300,
+      "unit": "kPa"
+    },
+    "vpd_night_kpa": {
+      "hysteresis": 0.05,
+      "persistence_s": 900,
+      "critical_persistence_s": 300,
+      "unit": "kPa"
+    },
+    "ph": {
+      "hysteresis": 0.05,
+      "persistence_s": 300,
+      "critical_persistence_s": 120,
+      "unit": "pH"
+    },
+    "ec_ms_cm": {
+      "hysteresis": 0.05,
+      "persistence_s": 300,
+      "critical_persistence_s": 120,
+      "unit": "mS/cm"
+    },
+    "drain_ec_ms_cm": {
+      "hysteresis": 0.05,
+      "persistence_s": 0,
+      "critical_persistence_s": 0,
+      "unit": "mS/cm",
+      "note": "evaluate per manual sample or daily aggregate"
+    },
+    "do_mg_l": {
+      "hysteresis": 0.2,
+      "persistence_s": 600,
+      "critical_persistence_s": 300,
+      "unit": "mg/L"
+    },
+    "co2_ppm": {
+      "hysteresis": 50,
+      "persistence_s": 300,
+      "critical_persistence_s": 60,
+      "unit": "ppm"
+    },
+    "voc_index": {
+      "hysteresis": 20,
+      "persistence_s": 900,
+      "critical_persistence_s": 300,
+      "unit": "index"
+    },
+    "dli_mol": {
+      "hysteresis": 0,
+      "persistence_s": 0,
+      "note": "evaluate at end of photoperiod"
+    },
+    "nft_flow_l_min": {
+      "hysteresis": 0.1,
+      "persistence_s": 60,
+      "critical_persistence_s": 30,
+      "unit": "L/min"
+    },
+    "reservoir_level_pct": {
+      "hysteresis": 3,
+      "persistence_s": 30,
+      "critical_persistence_s": 10,
+      "unit": "%"
+    },
+    "drain_pct": {
+      "hysteresis": 0,
+      "persistence_s": 0,
+      "note": "evaluate on daily totals"
+    },
+    "_basis": "engineering judgment: hysteresis about 2-3x typical sensor noise/accuracy; persistence long enough to ride through door openings, dosing mix time and irrigation events, short enough to protect roots/fruit."
+  },
+  "night_tipburn_program": {
+    "enabled_default": false,
+    "target_rh_pct": 95,
+    "min_duration_h": 3,
+    "consecutive_nights": "2-3",
+    "then_skip_nights_per_week": 2,
+    "avoid_wetting_plants": true,
+    "stages": [
+      "flowering",
+      "fruiting"
+    ],
+    "sources": [
+      "https://u.osu.edu/indoorberry/environment/",
+      "https://u.osu.edu/indoorberry/tip-burn/"
+    ],
+    "note": "Optional; for tipburn-sensitive cultivars/dry rooms. Keep leaves/fruit dry (mist below troughs)."
+  },
+  "cultivar_notes": {
+    "day_neutral_everbearing": {
+      "photoperiod_h": [
+        14,
+        16
+      ],
+      "sources": [
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC9965992/",
+        "https://u.osu.edu/indoorberry/flowering-basics/"
+      ],
+      "note": "Everbearing (incl. day-neutral group) are generally facultative long-day; 16 h accelerated 'Albion' flowering by 17-21 days vs 12 h."
+    },
+    "june_bearing_short_day": {
+      "induction_photoperiod_h_max": 13,
+      "critical_photoperiod_h": [
+        13,
+        14
+      ],
+      "induction_weeks": [
+        4,
+        5
+      ],
+      "vegetative_runner_photoperiod_h": [
+        14,
+        16
+      ],
+      "sources": [
+        "https://u.osu.edu/indoorberry/flowering-basics/",
+        "https://u.osu.edu/indoorberry/photoperiodic-lighting/",
+        "https://www.greenhousegrower.com/production/from-planting-to-harvesting-the-basics-of-indoor-strawberry-production/"
+      ],
+      "note": "Short-day cultivars are often bought pre-chilled/conditioned. Prolonged long-day/night-interruption lighting can suppress flowering of short-day cultivars; if used for dormancy control, keep 24-h average ~16 C and stop once architecture improves."
+    }
+  },
+  "sensor_fault_detection": {
+    "stale_reading_s": {
+      "air_temp_rh": 120,
+      "co2": 180,
+      "ph": 60,
+      "ec": 60,
+      "do": 120,
+      "solution_temp": 180,
+      "level": 120,
+      "flow": 30,
+      "_basis": "engineering judgment"
+    },
+    "plausible_range": {
+      "air_temp_c": [
+        -5,
+        50
+      ],
+      "rh_pct": [
+        1,
+        100
+      ],
+      "solution_temp_c": [
+        0,
+        45
+      ],
+      "ph": [
+        2.0,
+        10.0
+      ],
+      "ec_ms_cm": [
+        0.0,
+        6.0
+      ],
+      "do_mg_l": [
+        0.0,
+        20.0
+      ],
+      "co2_ppm": [
+        250,
+        5000
+      ],
+      "reservoir_level_pct": [
+        0,
+        100
+      ]
+    },
+    "stuck_value": {
+      "window_min": 60,
+      "min_change": {
+        "air_temp_c": 0.05,
+        "ph": 0.005,
+        "ec_ms_cm": 0.005
+      },
+      "_basis": "engineering judgment",
+      "note": "only flag when environment is expected to change (e.g., lights transition)"
+    },
+    "rate_of_change_limits_per_min": {
+      "ph": 0.3,
+      "ec_ms_cm": 0.3,
+      "air_temp_c": 1.0,
+      "co2_ppm": 500,
+      "_basis": "engineering judgment",
+      "note": "faster jumps indicate electrical noise or probe removal; ignore for control and flag"
+    },
+    "redundant_sensor_disagreement": {
+      "air_temp_c": 1.5,
+      "rh_pct": 7,
+      "solution_temp_c": 1.0,
+      "_basis": "engineering judgment"
+    },
+    "calibration_due_days": {
+      "ph": 30,
+      "ec": 90,
+      "do": 30,
+      "warn_before_days": 7,
+      "_basis": "DFRobot advises monthly pH calibration (weekly if used frequently); EC/DO intervals are engineering judgment"
+    },
+    "calibration_overdue_action": "raise maintenance alarm; keep monitoring; optionally suspend automatic pH dosing if overdue > 14 days (engineering judgment)",
+    "plausible_range_note": "Inclusive: a reading is plausible when low <= value <= high; fault when value < low or value > high. Exception: RH is a fault when RH <= 1 % (matches report).",
+    "comparison": {
+      "stale_reading": "fault when time since last valid sample > stale_reading_s",
+      "redundant_disagreement": "fault when absolute difference > limit"
+    }
+  },
+  "control_defaults": {
+    "ph_dosing": {
+      "dose_volume_ml_per_10L": [
+        0.2,
+        0.5
+      ],
+      "mix_delay_s": 300,
+      "max_doses_per_hour": 4,
+      "max_daily_dose_ml_per_10L": 5.0,
+      "deadband": 0.1,
+      "lockout_if_dose_has_no_effect_after_n": 3,
+      "no_dosing_during_calibration": true,
+      "_basis": "engineering judgment",
+      "calibration_overdue_suspend_condition": "suspend automatic pH dosing when pH calibration overdue by > 14 days"
+    },
+    "ec_dosing": {
+      "mix_delay_s": 300,
+      "max_doses_per_hour": 4,
+      "never_dose_nutrients_to_lower_ec": true,
+      "low_ec_action": "dose A/B stock",
+      "high_ec_action": "alarm + dilute with top-off water / recommend reservoir change",
+      "_basis": "engineering judgment"
+    },
+    "reservoir_topoff": {
+      "start_below_pct": 60,
+      "stop_at_pct": 85,
+      "max_runtime_s": 600,
+      "suspend_ph_ec_dosing_during_topoff_and_mix": true,
+      "_basis": "engineering judgment",
+      "start_condition": "start top-off when level < start_below_pct; stop when level >= stop_at_pct or runtime > max_runtime_s"
+    },
+    "lighting": {
+      "sunrise_ramp_min": 15,
+      "sunset_ramp_min": 15,
+      "_basis": "engineering judgment"
+    },
+    "co2": {
+      "inject_only_when": [
+        "lights_on",
+        "exhaust_off_or_min",
+        "co2_below_setpoint_minus_deadband"
+      ],
+      "hard_stop_ppm": 1500,
+      "occupant_limit_ppm": 5000,
+      "_basis": "limits from OSU enrichment range and OSHA PEL; logic is engineering judgment",
+      "hard_stop_condition": "stop injection when CO2 >= hard_stop_ppm",
+      "occupant_alarm_condition": "occupant alarm when CO2 >= occupant_limit_ppm"
+    },
+    "_basis": "engineering judgment"
+  },
+  "sources": [
+    "https://u.osu.edu/indoorberry/fertigation/",
+    "https://u.osu.edu/indoorberry/environment/",
+    "https://u.osu.edu/indoorberry/tip-burn/",
+    "https://u.osu.edu/indoorberry/photosynthetic-lighting/",
+    "https://u.osu.edu/indoorberry/photoperiodic-lighting/",
+    "https://u.osu.edu/indoorberry/flowering-basics/",
+    "https://u.osu.edu/indoorberry/production-cycle/",
+    "https://cea.cals.cornell.edu/crops/cea-strawberry-runner-propagation-for-deep-water-culture/",
+    "https://www.greenhousegrower.com/production/from-planting-to-harvesting-the-basics-of-indoor-strawberry-production/",
+    "https://urbanagnews.com/wp-content/uploads/2017/07/GH_strawberry_MKRO.pdf",
+    "https://ceac.arizona.edu/sites/default/files/2026-04/2-Karla-Garcia-BERRIES-IN-CEA-PDF.pdf",
+    "https://pmc.ncbi.nlm.nih.gov/articles/PMC9965992/",
+    "https://ccsenet.org/journal/index.php/jas/article/download/57696/31584",
+    "https://www.frontiersin.org/journals/plant-science/articles/10.3389/fpls.2026.1829367/full",
+    "https://www.hst-j.org/articles/xml/aLXJ/",
+    "https://thetransfarmationproject.org/wp-content/uploads/2025/02/Indoor-Strawberry-Production.pdf",
+    "https://extension.psu.edu/strawberry-disease-gray-mold",
+    "https://water.usgs.gov/water-resources/software/DOTABLES/",
+    "https://www.osha.gov/laws-regs/regulations/standardnumber/1910/1910.1000TABLEZ1"
+  ]
+}

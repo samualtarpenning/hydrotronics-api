@@ -1,0 +1,17 @@
+[Unit]
+Description=Hydrotronics Pi host metrics
+After=network.target
+
+[Service]
+Type=simple
+User=hydro
+Group=hydro
+SupplementaryGroups=video
+WorkingDirectory=/opt/hydrotronics/tools/host-metrics
+Environment=HYDRO_DISK_PATH=/
+ExecStart=/opt/hydrotronics/tools/host-metrics/.venv/bin/gunicorn --bind 127.0.0.1:5055 --workers 1 --timeout 30 app:app
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
