@@ -7,7 +7,10 @@
 # tools/host-metrics) are preserved. The systemd unit is left in place.
 set -euo pipefail
 
-if [[ "${EUID}" -ne 0 ]]; then
+# sudoers uses env_reset, so these overrides do not apply to the root re-exec
+# on the Pi. Tests set HYDROTRONICS_UPDATE_SKIP_ROOT_CHECK=1 and the path
+# variables below before invoking the script directly.
+if [[ "${HYDROTRONICS_UPDATE_SKIP_ROOT_CHECK:-}" != 1 && "${EUID}" -ne 0 ]]; then
   exec sudo /usr/local/bin/hydrotronics-update "$@"
 fi
 
@@ -15,13 +18,14 @@ usage() {
   cat <<'EOF'
 Usage: hydrotronics-update [--tag <tag>] [--check] [--force]
 
-  --tag <tag>   GitHub release tag to install (default: latest)
-  --check       Print installed and available SHA-256 and commit, then exit
+  --tag <tag>   Install this GitHub release tag (for example v1.0.0).
+                Omit to install GitHub's latest non-prerelease release.
+  --check       Print installed and available version, SHA-256, and commit, then exit
   --force       Reinstall even when that tarball SHA-256 is already installed
 EOF
 }
 
-TAG="latest"
+TAG=""
 CHECK=0
 FORCE=0
 
@@ -55,17 +59,34 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ ! "${TAG}" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+if [[ -n "${TAG}" && ! "${TAG}" =~ ^[A-Za-z0-9._+-]+$ ]]; then
   echo "invalid tag: ${TAG}" >&2
   exit 2
 fi
 
-APP_DIR="/opt/hydrotronics"
-DB_PATH="/var/lib/hydrotronics/hydrotronics.db"
-UNIT_PATH="/etc/systemd/system/hydrotronics.service"
-BACKUP_ROOT="/home/samual/hydrotronics-backups"
+APP_DIR="${HYDROTRONICS_APP_DIR:-/opt/hydrotronics}"
+DB_PATH="${HYDROTRONICS_DB_PATH:-/var/lib/hydrotronics/hydrotronics.db}"
+UNIT_PATH="${HYDROTRONICS_UNIT_PATH:-/etc/systemd/system/hydrotronics.service}"
+BACKUP_ROOT="${HYDROTRONICS_BACKUP_ROOT:-/home/samual/hydrotronics-backups}"
+BACKUP_HOME="${HYDROTRONICS_BACKUP_HOME:-/home/samual}"
+HEALTH_URL="${HYDROTRONICS_HEALTH_URL:-http://127.0.0.1:8080/health}"
+HEALTH_TIMEOUT_SECONDS="${HYDROTRONICS_HEALTH_TIMEOUT_SECONDS:-30}"
+SERVICE_USER="${HYDROTRONICS_SERVICE_USER:-hydro}"
+RELEASE_REPO="${HYDROTRONICS_RELEASE_REPO:-https://github.com/samualtarpenning/hydrotronics-api}"
 TARBALL_NAME="hydrotronics-api-linux-arm64.tar.gz"
-RELEASE_BASE="https://github.com/samualtarpenning/hydrotronics-api/releases/download/${TAG}"
+if [[ ! "${HEALTH_TIMEOUT_SECONDS}" =~ ^[0-9]+$ ]]; then
+  echo "invalid health timeout: ${HEALTH_TIMEOUT_SECONDS}" >&2
+  exit 2
+fi
+if [[ -n "${TAG}" ]]; then
+  # Explicit tag, including the literal "latest" tag used by older updaters.
+  RELEASE_BASE="${RELEASE_REPO}/releases/download/${TAG}"
+  DISPLAY_TAG="${TAG}"
+else
+  # GitHub's latest non-prerelease release (the vX.Y.Z release marked latest).
+  RELEASE_BASE="${RELEASE_REPO}/releases/latest/download"
+  DISPLAY_TAG="latest"
+fi
 
 workdir="$(mktemp -d)"
 staging=""
@@ -83,25 +104,48 @@ require_cmd() {
   fi
 }
 
-read_commit() {
+read_json_string() {
   local file="$1"
+  local field="$2"
   if [[ ! -f "${file}" ]] || ! command -v python3 >/dev/null 2>&1; then
-    printf '%s' "unknown"
     return 0
   fi
-  python3 - "${file}" <<'PY'
+  python3 - "${file}" "${field}" <<'PY'
 import json, sys
+path, field = sys.argv[1], sys.argv[2]
 try:
-    with open(sys.argv[1], encoding="utf-8") as handle:
+    with open(path, encoding="utf-8") as handle:
         document = json.load(handle)
 except (OSError, json.JSONDecodeError):
-    sys.stdout.write("unknown")
     raise SystemExit(0)
-value = document.get("commit", "")
-if not isinstance(value, str) or not value:
-    value = "unknown"
-sys.stdout.write(value)
+value = document.get(field, "")
+if not isinstance(value, str):
+    value = ""
+sys.stdout.write(value.strip())
 PY
+}
+
+read_commit() {
+  local value
+  value="$(read_json_string "$1" commit)"
+  if [[ -z "${value}" ]]; then
+    value="unknown"
+  fi
+  printf '%s' "${value}"
+}
+
+read_installed_version() {
+  local value=""
+  if [[ -f "${APP_DIR}/.release-version" ]]; then
+    value="$(tr -d '[:space:]' < "${APP_DIR}/.release-version")"
+  fi
+  if [[ -z "${value}" ]]; then
+    value="$(read_json_string "${APP_DIR}/.release-info.json" version)"
+  fi
+  if [[ -z "${value}" ]]; then
+    value="none"
+  fi
+  printf '%s' "${value}"
 }
 
 copy_appsettings() {
@@ -165,12 +209,12 @@ rollback() {
     mkdir -p "${APP_DIR}"
     find "${APP_DIR}" -mindepth 1 -maxdepth 1 -exec rm -rf {} + || true
     cp -a "${backup_dir}/opt-hydrotronics/." "${APP_DIR}/" || true
-    if id -u hydro >/dev/null 2>&1; then
-      chown -R hydro:hydro "${APP_DIR}" || true
+    if id -u "${SERVICE_USER}" >/dev/null 2>&1; then
+      chown -R "${SERVICE_USER}:${SERVICE_USER}" "${APP_DIR}" || true
     fi
   fi
   if [[ -n "${backup_dir}" && -f "${backup_dir}/hydrotronics.db" ]]; then
-    mkdir -p /var/lib/hydrotronics
+    mkdir -p "$(dirname "${DB_PATH}")"
     rm -f "${DB_PATH}-wal" "${DB_PATH}-shm" || true
     cp -a "${backup_dir}/hydrotronics.db" "${DB_PATH}" || true
     if [[ -f "${backup_dir}/hydrotronics.db-wal" ]]; then
@@ -179,13 +223,13 @@ rollback() {
     if [[ -f "${backup_dir}/hydrotronics.db-shm" ]]; then
       cp -a "${backup_dir}/hydrotronics.db-shm" "${DB_PATH}-shm" || true
     fi
-    if id -u hydro >/dev/null 2>&1; then
-      chown hydro:hydro "${DB_PATH}" || true
+    if id -u "${SERVICE_USER}" >/dev/null 2>&1; then
+      chown "${SERVICE_USER}:${SERVICE_USER}" "${DB_PATH}" || true
       if [[ -f "${DB_PATH}-wal" ]]; then
-        chown hydro:hydro "${DB_PATH}-wal" || true
+        chown "${SERVICE_USER}:${SERVICE_USER}" "${DB_PATH}-wal" || true
       fi
       if [[ -f "${DB_PATH}-shm" ]]; then
-        chown hydro:hydro "${DB_PATH}-shm" || true
+        chown "${SERVICE_USER}:${SERVICE_USER}" "${DB_PATH}-shm" || true
       fi
     fi
   fi
@@ -270,9 +314,16 @@ if [[ -f "${APP_DIR}/.release-sha256" ]]; then
 fi
 installed_commit="$(read_commit "${APP_DIR}/.release-info.json")"
 available_commit="$(read_commit "${workdir}/release-info.json")"
+installed_version="$(read_installed_version)"
+available_version="$(read_json_string "${workdir}/release-info.json" version)"
+if [[ -z "${available_version}" ]]; then
+  available_version="unknown"
+fi
 
 if [[ "${CHECK}" -eq 1 ]]; then
-  echo "tag: ${TAG}"
+  echo "tag: ${DISPLAY_TAG}"
+  echo "installed-version: ${installed_version}"
+  echo "available-version: ${available_version}"
   if [[ -n "${installed_sha}" ]]; then
     echo "installed-sha256: ${installed_sha}"
   else
@@ -290,6 +341,8 @@ if [[ "${CHECK}" -eq 1 ]]; then
 fi
 
 if [[ -n "${installed_sha}" && "${installed_sha}" == "${available_sha}" && "${FORCE}" -ne 1 ]]; then
+  echo "installed-version: ${installed_version}"
+  echo "available-version: ${available_version}"
   echo "Already up to date"
   exit 0
 fi
@@ -298,12 +351,12 @@ require_cmd tar
 require_cmd rsync
 require_cmd systemctl
 require_cmd python3
-if ! id -u hydro >/dev/null 2>&1; then
-  echo "system user hydro does not exist" >&2
+if ! id -u "${SERVICE_USER}" >/dev/null 2>&1; then
+  echo "system user ${SERVICE_USER} does not exist" >&2
   exit 1
 fi
-if [[ ! -d /home/samual ]]; then
-  echo "/home/samual does not exist; cannot store backups." >&2
+if [[ ! -d "${BACKUP_HOME}" ]]; then
+  echo "${BACKUP_HOME} does not exist; cannot store backups." >&2
   exit 1
 fi
 if [[ ! -d "${APP_DIR}" ]]; then
@@ -347,7 +400,9 @@ backup_database
 backup_complete=1
 prune_backups
 
-echo "Installing ${TAG} (${available_sha})"
+echo "installed-version: ${installed_version}"
+echo "available-version: ${available_version}"
+echo "Installing ${DISPLAY_TAG} (${available_version}, ${available_sha})"
 systemctl stop hydrotronics.service
 rollback_needed=1
 
@@ -358,28 +413,32 @@ rsync -aI --delete \
   --filter 'protect /tools/***' \
   --exclude '/.release-sha256' \
   --exclude '/.release-info.json' \
+  --exclude '/.release-version' \
   "${staging}/" "${APP_DIR}/"
 copy_appsettings "${settings_hold}" "${APP_DIR}"
 rm -rf "${settings_hold}"
 settings_hold=""
 
-chown -R hydro:hydro "${APP_DIR}"
+chown -R "${SERVICE_USER}:${SERVICE_USER}" "${APP_DIR}"
 chmod 0755 "${APP_DIR}" "${APP_DIR}/Hydrotronics.Api"
 printf '%s\n' "${available_sha}" > "${APP_DIR}/.release-sha256"
-chown hydro:hydro "${APP_DIR}/.release-sha256"
+chown "${SERVICE_USER}:${SERVICE_USER}" "${APP_DIR}/.release-sha256"
 chmod 0644 "${APP_DIR}/.release-sha256"
 if [[ -f "${workdir}/release-info.json" ]]; then
   cp -a "${workdir}/release-info.json" "${APP_DIR}/.release-info.json"
-  chown hydro:hydro "${APP_DIR}/.release-info.json"
+  chown "${SERVICE_USER}:${SERVICE_USER}" "${APP_DIR}/.release-info.json"
   chmod 0644 "${APP_DIR}/.release-info.json"
 fi
+printf '%s\n' "${available_version}" > "${APP_DIR}/.release-version"
+chown "${SERVICE_USER}:${SERVICE_USER}" "${APP_DIR}/.release-version"
+chmod 0644 "${APP_DIR}/.release-version"
 sync
 
 systemctl start hydrotronics.service
-deadline=$((SECONDS + 30))
+deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
 healthy=0
 while (( SECONDS < deadline )); do
-  code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 2 http://127.0.0.1:8080/health || true)"
+  code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 2 "${HEALTH_URL}" || true)"
   if [[ "${code}" == "200" ]]; then
     healthy=1
     break
@@ -387,7 +446,7 @@ while (( SECONDS < deadline )); do
   sleep 1
 done
 if [[ "${healthy}" -ne 1 ]]; then
-  echo "http://127.0.0.1:8080/health did not return 200 within 30 seconds." >&2
+  echo "${HEALTH_URL} did not return 200 within ${HEALTH_TIMEOUT_SECONDS} seconds." >&2
   systemctl --no-pager --full status hydrotronics.service >&2 || true
   journalctl -u hydrotronics.service -n 80 --no-pager >&2 || true
   fail_and_restore
@@ -395,7 +454,9 @@ fi
 
 rollback_needed=0
 echo "Updated ${APP_DIR}"
-echo "tag: ${TAG}"
+echo "tag: ${DISPLAY_TAG}"
+echo "installed-version: ${available_version}"
+echo "available-version: ${available_version}"
 echo "sha256: ${available_sha}"
 if [[ "${available_commit}" != "unknown" ]]; then
   echo "commit: ${available_commit}"

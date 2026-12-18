@@ -31,8 +31,8 @@ if [[ $# -eq 1 && ( "${1}" == "-h" || "${1}" == "--help" ) ]]; then
   exit 0
 fi
 
-dest="/usr/local/bin/hydrotronics-update"
-sudoers_path="/etc/sudoers.d/hydrotronics-update"
+dest="${HYDROTRONICS_UPDATER_DEST:-/usr/local/bin/hydrotronics-update}"
+sudoers_path="${HYDROTRONICS_SUDOERS_PATH:-/etc/sudoers.d/hydrotronics-update}"
 tmp=""
 sudoers_tmp=""
 
@@ -49,7 +49,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-install -d -o root -g root -m 0755 /usr/local/bin
+install -d -o root -g root -m 0755 "$(dirname "${dest}")"
 
 if [[ $# -eq 1 ]]; then
   if [[ ! -f "${1}" ]]; then
@@ -76,7 +76,7 @@ chown root:root "${dest}"
 chmod 0755 "${dest}"
 
 sudoers_tmp="$(mktemp)"
-printf '%s\n' 'samual ALL=(root) NOPASSWD: /usr/local/bin/hydrotronics-update' > "${sudoers_tmp}"
+printf '%s\n' "samual ALL=(root) NOPASSWD: ${dest}" > "${sudoers_tmp}"
 visudo -cf "${sudoers_tmp}"
 install -o root -g root -m 0440 "${sudoers_tmp}" "${sudoers_path}"
 if ! visudo -cf "${sudoers_path}"; then
