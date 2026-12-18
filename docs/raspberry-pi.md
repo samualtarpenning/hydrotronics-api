@@ -74,3 +74,16 @@ Replace `192.168.1.0/24` with the real subnet. Do not publish 8080 or 5055 on th
 Flask's `overallHealth` and `healthReasons` are the host half. .NET then adds its own reasons: a device offline, no sensor reading for more than 5 minutes, a degraded background service, weak Wi-Fi on an ESP node (below -75 dBm), and `Host metrics unavailable`. `filesystemReadOnly` forces critical. `underVoltageSinceBoot` is at least a warning. The worst rank wins.
 
 `databaseSizeMb` is the size of the SQLite file on disk. Disk free space is the Flask figure for the SD card, not a second measurement inside .NET. `piModel` is copied from Flask `details.model`, and `hostMetricsCollectedUtc` is copied from `collectedUtc`. Flask `details.services` for `hydrotronics` and `host-metrics` are merged into `services[]` as `running`, `degraded`, or `stopped`.
+
+## Updates
+
+Pushes to `master` publish a non-prerelease GitHub Release tagged `vMAJOR.MINOR.PATCH`. The rules, including Conventional Commits and `workflow_dispatch` bumps, are in [deploy/README.md](../deploy/README.md).
+
+On the Pi, with no `--tag`, `hydrotronics-update` downloads GitHub's latest release (`/releases/latest/download/`). Pin or roll back with an explicit tag:
+
+```bash
+sudo hydrotronics-update --check
+sudo hydrotronics-update --tag v1.0.0
+```
+
+`--check` prints `installed-version` and `available-version`. A successful update records `/opt/hydrotronics/.release-version`. Re-run `sudo bash deploy/install-updater.sh` once after this change so the Pi picks up that script. Until then, an already installed updater still follows the literal `latest` tag, which the release workflow keeps moving.
