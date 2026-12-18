@@ -1,0 +1,134 @@
+name: Release linux-arm64
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hydrotronics-arm64-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: Test
+        run: dotnet test -c Release
+
+      - name: Publish linux-arm64
+        run: dotnet publish src/Hydrotronics.Api/Hydrotronics.Api.csproj -c Release -r linux-arm64 --self-contained true -o ./publish
+
+      - name: Package release assets
+        run: |
+          set -euo pipefail
+          test -f publish/Hydrotronics.Api
+          test -f publish/Hydrotronics.Api.dll
+          test -f publish/Hydrotronics.Application.dll
+          test -f publish/Hydrotronics.Infrastructure.dll
+          tar -czf hydrotronics-api-linux-arm64.tar.gz -C publish .
+          sha256sum hydrotronics-api-linux-arm64.tar.gz > hydrotronics-api-linux-arm64.tar.gz.sha256
+          sha256sum -c hydrotronics-api-linux-arm64.tar.gz.sha256
+          api_sha="$(sha256sum publish/Hydrotronics.Api.dll | awk '{print $1}')"
+          application_sha="$(sha256sum publish/Hydrotronics.Application.dll | awk '{print $1}')"
+          infrastructure_sha="$(sha256sum publish/Hydrotronics.Infrastructure.dll | awk '{print $1}')"
+          tarball_sha="$(awk 'NR==1 {print $1}' hydrotronics-api-linux-arm64.tar.gz.sha256)"
+          built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          jq -n \
+            --arg commit "${GITHUB_SHA}" \
+            --arg ref "${GITHUB_REF}" \
+            --arg builtAtUtc "${built_at}" \
+            --arg tarballSha256 "${tarball_sha}" \
+            --arg api "${api_sha}" \
+            --arg application "${application_sha}" \
+            --arg infrastructure "${infrastructure_sha}" \
+            '{
+              commit: $commit,
+              ref: $ref,
+              builtAtUtc: $builtAtUtc,
+              tarballSha256: $tarballSha256,
+              assemblies: {
+                "Hydrotronics.Api.dll": $api,
+                "Hydrotronics.Application.dll": $application,
+                "Hydrotronics.Infrastructure.dll": $infrastructure
+              }
+            }' > release-info.json
+          jq -e '
+            .commit and
+            .ref and
+            .builtAtUtc and
+            .tarballSha256 and
+            .assemblies["Hydrotronics.Api.dll"] and
+            .assemblies["Hydrotronics.Application.dll"] and
+            .assemblies["Hydrotronics.Infrastructure.dll"]
+          ' release-info.json >/dev/null
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          jq -r '
+            "Hydrotronics API linux-arm64",
+            "",
+            "commit: \(.commit)",
+            "ref: \(.ref)",
+            "builtAtUtc: \(.builtAtUtc)",
+            "tarballSha256: \(.tarballSha256)",
+            ("Hydrotronics.Api.dll: " + .assemblies["Hydrotronics.Api.dll"]),
+            ("Hydrotronics.Application.dll: " + .assemblies["Hydrotronics.Application.dll"]),
+            ("Hydrotronics.Infrastructure.dll: " + .assemblies["Hydrotronics.Infrastructure.dll"])
+          ' release-info.json > release-notes.md
+
+          assets=(
+            hydrotronics-api-linux-arm64.tar.gz
+            hydrotronics-api-linux-arm64.tar.gz.sha256
+            release-info.json
+          )
+
+          if gh release view latest >/dev/null 2>&1; then
+            gh release delete latest --yes --cleanup-tag=false
+          fi
+          git tag --force latest "${GITHUB_SHA}"
+          git push --force origin refs/tags/latest
+          gh release create latest \
+            "${assets[@]}" \
+            --verify-tag \
+            --target "${GITHUB_SHA}" \
+            --latest=true \
+            --title "latest" \
+            --notes-file release-notes.md
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            version_tag="${GITHUB_REF#refs/tags/}"
+            if [[ ! "${version_tag}" =~ ^v[0-9A-Za-z._+-]+$ ]]; then
+              echo "refusing unexpected tag name: ${version_tag}" >&2
+              exit 1
+            fi
+            if gh release view "${version_tag}" >/dev/null 2>&1; then
+              gh release delete "${version_tag}" --yes --cleanup-tag=false
+            fi
+            gh release create "${version_tag}" \
+              "${assets[@]}" \
+              --verify-tag \
+              --target "${GITHUB_SHA}" \
+              --title "${version_tag}" \
+              --notes-file release-notes.md
+          fi

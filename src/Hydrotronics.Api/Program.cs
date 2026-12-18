@@ -1,0 +1,107 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Hydrotronics.Api.Auth;
+using Hydrotronics.Api.Realtime;
+using Microsoft.AspNetCore.SignalR;
+using Hydrotronics.Application.Exceptions;
+using Hydrotronics.Application.Notifications;
+using Hydrotronics.Infrastructure;
+using Hydrotronics.Infrastructure.Options;
+using Hydrotronics.Infrastructure.Persistence;
+using Hydrotronics.Infrastructure.Seed;
+using Hydrotronics.Infrastructure.Services;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Microsoft.OpenApi;
+using Serilog;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration));
+builder.Services.AddHydrotronics(builder.Configuration, builder.Environment.ContentRootPath);
+builder.Services.AddSignalR(LiveHubTimeouts.Apply)
+    .AddHubOptions<LiveHub>(options => LiveHubTimeouts.Apply(options))
+    .AddJsonProtocol(options => ConfigureJson(options.PayloadSerializerOptions));
+builder.Services.AddSingleton<ILiveNotifier, SignalRLiveNotifier>();
+builder.Services.AddControllers().AddJsonOptions(options => ConfigureJson(options.JsonSerializerOptions));
+builder.Services.ConfigureHttpJsonOptions(options => ConfigureJson(options.SerializerOptions));
+builder.Services.AddProblemDetails();
+builder.Services.AddHealthChecks().AddDbContextCheck<HydrotronicsDbContext>("database");
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new OpenApiInfo { Title = "Hydrotronics", Version = "v1" });
+    options.AddSecurityDefinition("ApiKey", new OpenApiSecurityScheme
+    {
+        Name = "X-Api-Key",
+        Type = SecuritySchemeType.ApiKey,
+        In = ParameterLocation.Header,
+        Description = "Frontend API key"
+    });
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecuritySchemeReference("ApiKey", document)] = []
+    });
+});
+
+var app = builder.Build();
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<HydrotronicsDbContext>();
+    await db.Database.MigrateAsync();
+    await using var connection = db.Database.GetDbConnection();
+    await connection.OpenAsync();
+    await using var command = connection.CreateCommand();
+    command.CommandText = "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;";
+    await command.ExecuteNonQueryAsync();
+    var hydro = scope.ServiceProvider.GetRequiredService<IOptions<HydrotronicsOptions>>().Value;
+    await DatabaseSeeder.SeedAsync(db, hydro, DateTimeOffset.UtcNow, CancellationToken.None);
+    await scope.ServiceProvider.GetRequiredService<GrowService>().RehydrateAsync(CancellationToken.None);
+}
+
+app.UseExceptionHandler(handler => handler.Run(async context =>
+{
+    var error = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+    var (status, title) = error switch
+    {
+        NotFoundException => (StatusCodes.Status404NotFound, "Not found"),
+        ConflictException => (StatusCodes.Status409Conflict, "Conflict"),
+        AppValidationException => (StatusCodes.Status400BadRequest, "Invalid request"),
+        _ => (StatusCodes.Status500InternalServerError, "Server error")
+    };
+    if (status == StatusCodes.Status500InternalServerError)
+    {
+        app.Logger.LogError(error, "Unhandled request error.");
+    }
+
+    await Results.Problem(title: title, detail: status == 500 ? "The request failed." : error?.Message, statusCode: status).ExecuteAsync(context);
+}));
+app.UseMiddleware<ApiKeyMiddleware>();
+if (app.Configuration.GetValue("Swagger:Enabled", true))
+{
+    app.UseSwagger();
+    app.UseSwaggerUI(options => options.SwaggerEndpoint("/swagger/v1/swagger.json", "Hydrotronics v1"));
+}
+
+app.MapGet("/", () => Results.Redirect("/swagger"));
+app.MapHealthChecks("/health");
+app.MapControllers();
+app.MapHub<LiveHub>("/hubs/live");
+app.Run();
+
+static void ConfigureJson(JsonSerializerOptions options)
+{
+    options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+    options.Converters.Add(new UtcDateTimeOffsetConverter());
+}
+
+public partial class Program;
+
+file sealed class UtcDateTimeOffsetConverter : JsonConverter<DateTimeOffset>
+{
+    public override DateTimeOffset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        => reader.GetDateTimeOffset();
+
+    public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options)
+        => writer.WriteStringValue(value.ToUniversalTime().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture));
+}

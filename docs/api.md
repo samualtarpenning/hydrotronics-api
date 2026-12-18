@@ -1,0 +1,102 @@
+# HTTP API
+
+JSON is camelCase. Timestamps are UTC ISO-8601. Enums are camelCase strings in the response body.
+
+The browser UI is not part of this service. Send `X-Api-Key` on `/api/*` except the two device push routes, which use `X-Device-Key`. `/health` and `/swagger` are anonymous. SignalR at `/hubs/live` accepts the API key in the `X-Api-Key` header or in the `access_token` or `apiKey` query string.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health` | Process and database health |
+| GET | `/api/dashboard` | Stage, day/night, latest readings, parameters, actuators, active alerts, plus the Home fields below |
+| GET | `/api/metrics` | Sensor inventory. `installed` comes from sensor rows and is separate from `state` (`notInstalled`, `noData`, `offline`, `fault`, `ok`). Includes `dli`, which stays not installed |
+| GET | `/api/readings/current` | Latest sample per sensor, plus derived VPD. Metric names are camelCase (`dissolvedOxygen`) |
+| GET | `/api/history?metric&from&to&bucket=hour\|raw\|day&deviceId&range=24h\|7d\|30d&day=rolling\|calendar` | Hourly min/max/avg, daily buckets, or raw points. `range` selects the window and ignores `from`/`to`. For `24h`, `day=calendar` is the local civil day in `America/Chicago`; every other range stays rolling. The default day mode is rolling. Omitting `range` keeps the old `from`/`to` behavior and leaves `range` and `day` null. Unknown metric, range, or day is 400. A known metric with no samples is 200 and an empty point list. The body adds `summary`, `bands`, and `actuatorRuns` |
+| GET | `/api/history/export.csv` | The same query as history, as `text/csv` with columns `time,value,min,max,average,sampleCount` |
+| GET, POST | `/api/devices` | List, register. The create response is the only time `deviceKey` is returned |
+| GET, PUT | `/api/devices/{id}` | Read or update name, host, firmware, config |
+| GET | `/api/devices/{id}/health` | Last seen, RSSI, uptime, firmware |
+| POST | `/api/devices/{id}/heartbeat` | Device key. Updates presence |
+| POST | `/api/devices/{id}/readings` | Device key. Push samples. `air_quality` is stored as metric `airQuality` with unit `counts`. `value: null` or a non-empty `error` (including `warming up` and `dht read failed`) inserts no number |
+| GET | `/api/devices/discovery` | Stub status |
+| POST | `/api/devices/discover` | Records a manual scan request |
+| GET | `/api/actuators` | Relay state, active timer, `mode` (`auto` or `manual`), `override`, `cycle`, `held`, and `heldReason` |
+| GET | `/api/actuators/{id}/history?from&to` | On intervals for one actuator. `from` defaults to 24 hours ago |
+| POST | `/api/actuators/{id}/commands` | One-shot `{ on, durationSeconds, reason }`. Duration is 1 second to 24 hours. An on command is 409 while a safety latch is holding the pump |
+| POST, DELETE | `/api/actuators/{id}/override` | Manual override. Omit `durationSeconds` for 30 minutes, send `3600` for 1 hour, or `untilAuto: true` for no end time. A positive duration still has to be from 1 second to 24 hours. `DELETE` returns the output to Auto. An override does not hide alarms, and a safety latch still blocks a pump-on override |
+| GET | `/api/timers` | Active one-shots, overrides, and cycle phase with remaining seconds |
+| POST | `/api/actuators/{id}/timer/extend` | `{ additionalSeconds }` added to the existing end |
+| DELETE | `/api/actuators/{id}/timer` | Cancel the one-shot and re-dispatch |
+| * | `/api/schedules`, `/api/cycles`, `/api/automation-rules`, `/api/interlocks` | Create, list, update, delete |
+| GET | `/api/profile` | The fixed target set: the fruiting profile, including day and night rows. This is what Home and Trends use |
+| PUT | `/api/profile/setpoints` | Save bounds on the fruiting profile. Same body as a stage save |
+| POST | `/api/profile/restore-defaults` | Restore the fruiting profile from the embedded file |
+| GET | `/api/stages`, `/api/stages/{key}`, `/api/stages/active` | Every stored stage remains readable. A stage includes `shortName`. Each setpoint includes `basisBadge` (`Source`, `Adapted`, `Derived`, `EJ`), `applies` (`day`, `night`, `always`), `alarmWhenWarning`, `alarmWhenCritical`, `lowSideAlarmActiveWhen`, `sources`, and `isCustomized` |
+| PUT | `/api/stages/{key}/setpoints` | Replace the listed bounds on that stored stage. Null clears that bound. Low must not exceed high, and critical low through critical high must stay in order. Sets `isCustomized` |
+| POST | `/api/stages/{key}/restore-defaults` | Copy numeric bounds back from the embedded file and clear `isCustomized` |
+| PUT | `/api/stages/active` | `{ stageKey, cultivarType }` |
+| GET | `/api/alerts?activeOnly=true&status=active\|history&category&severity&sort=createdAt\|severity&page&pageSize` | Alert log. The body stays a JSON array. `X-Total-Count`, `X-Page`, and `X-Page-Size` carry the page. Default is page 1, 200 rows, newest first. Rows include `title`, `detail`, `note`, `parameterKey`, `unit`, `direction`, `targetText`, `stage`, and `durationSeconds`. `maintenance` is a severity and a category |
+| POST | `/api/alerts/acknowledge-all` | Acknowledge every active unacknowledged alert. Returns `{ acknowledged }` |
+| POST | `/api/alerts/{id}/acknowledge` | Mark one alert acknowledged |
+| PUT | `/api/alerts/{id}/note` | `{ note, by }` |
+| GET | `/api/safety/latches` | Latch rows. Empty until a latch is recorded. A latch is not seeded |
+| POST | `/api/safety/latches/{nodeId}/{cutoffId}/ack` | `{ commandId, by, note }`. See latch rules below |
+| GET | `/api/calibrations` | Calibration records, newest first |
+| GET | `/api/calibrations/due` | Records whose `nextDueUtc` is within 7 days, including overdue. An overdue latest record raises a maintenance alert |
+| GET, POST | `/api/sensors/{nodeId}/{sensorId}/calibrations` | Records for one stable sensor id, such as `climate-01` / `dht11-01` or `climate-01` / `ezo-ph-01`. `kind`, `performedBy`, and `result` are required |
+| GET | `/api/calibration-wizard` | Atlas EZO pH catalog: Prepare, Mid 7.00, Low 4.00, optional High 10.00, Finish. `temperatureCompensated` is false. Capture only logs a record |
+| POST | `/api/calibration-wizard/session` | Start a session, or return the one already in progress. Pauses dosing without touching the restart lock |
+| GET | `/api/calibration-wizard/session` | The in-progress session, including the current step and pH stability. 404 when none is in progress |
+| POST | `/api/calibration-wizard/session/advance` | Move to the next step. Mid, low, and high log a calibration point first |
+| POST | `/api/calibration-wizard/session/skip` | Skip the optional high point. 409 on any other step |
+| POST | `/api/calibration-wizard/session/cancel` | Cancel the session and release the dosing pause |
+| POST | `/api/calibration-wizard/session/finish` | Finish from the last step and release the dosing pause |
+| GET | `/api/system/status` | The touchscreen snapshot. Includes `serverVersion`. Devices include `nodeId` |
+| POST | `/api/system/host-metrics` | Push-mode ingest of the Flask document. 409 unless `HostMetrics:Source` is `Push` |
+| GET | `/api/ui/snapshot` | Full UI reload document: stage, setpoints, schedules, cycles, alarms and acknowledgements, timers, readings, latches, calibrations, dosing lock, actuators, and desired state. `snapshotSeq` increases when the server restarts or recorded state changes. `ETag` is that sequence |
+| POST | `/api/ui/restart-event` | Record a UI restart. Reasons: `normal_exit`, `crash`, `killed`, `os_restart`, `unknown`. This does not change control state |
+| GET | `/api/system/restarts` | Restart log, newest first |
+| GET | `/api/nodes/{nodeId}/desired-state` | Desired outputs, latches, revision, and offline policy. `ETag` is the revision. `If-None-Match` returns 304 |
+| GET | `/api/dosing` | Dose counters, the restart lockout, and `calibrationPaused` / `calibrationPauseReason` / `calibrationPausedUtc`. No dose is delivered by this API |
+
+`GET /api/dashboard` keeps the original fields and adds:
+
+- `stageShortName` (`Vegetative`, `Propagation`, `Flowering`, `Fruiting`)
+- `overallStatus` `ok`, `warning`, or `critical`, and `overallStatusText` (`All readings in range`, `Needs attention`, `Critical`)
+- `targetStage` is `fruiting`. Live targets, history bands, and crop alarms use that profile. `activeStage` remains the stored setting and is not what the tiles display. Day and night rows still follow the light schedule: `parameterKey` and the target band are the row for the current phase, and `lightsOnTarget` / `lightsOnRangeLow` / `lightsOnRangeHigh` are always the fruiting lights-on values
+- `dailyStatusRule` is `agreed`. Each metric has `days`: 14 local dates in `America/Chicago`, oldest first and today last. `status` is `noData` when that day has no valid reading, otherwise `critical` when a critical alarm for that metric overlaps the day, otherwise `warning` when a warning overlaps the day, otherwise `within`. Overlap uses the alarm's active interval, including a later escalation to critical, not only the day the alert was created
+- `metrics[]` in Home order: temperature, humidity, vpd, ph, ec, co2, solutionTemperature, reservoirLevel, dissolvedOxygen, dli. Each has `installed`, `value`, `unit`, `displayUnit`, `status` (`ok`, `low`, `high`, `critical`, `fault`, `offline`, `noData`, `notInstalled`), `direction` (`low` or `high`), target and warning bands, and `bandPosition` from 0 to 1 across the target range. A value equal to a bound is still `ok`. `installed` is separate from fault, offline, and no data. Temperature is stored and sent as °C; the UI converts. VPD is installed when both canopy sensors are. The seeded Atlas EZO pH row is installed, so with no samples the pH tile is `installed: true` and `status: noData`. EC, CO2, solution temperature, reservoir level, dissolved oxygen, and DLI stay not installed until a sensor row says otherwise. DLI is on the dashboard with `days` of length 14 and unit `mol`
+- `banner` for the worst active alert (`critical`, then `warning`, `fault`, `maintenance`), with `moreCount`. `title` and `detail` are the screen text on the alert, such as `Humidity high` and `Above warning 80 % for 40 min`. `threshold` is the bound that was crossed. `targetText` is the range only and does not append a stage
+- `startup.state` `held`, `starting`, or `normal`. `held` is derived from a tripped or clearing latch, or from the pump max-run latch. `heldReason` is `Pump held off: leak`, `Pump held off: max run time`, or `Pump held off: low-low cutoff` when reservoir level is not installed. It is `Pump held off: reservoir low` only when that sensor is installed. `starting` uses the title `Starting up` when an installed canopy sensor has never reported. Actuators stay Lights, Irrigation pump, Circulation fan, and Exhaust fan
+- `latches[]`
+- actuator `mode` (`auto` or `manual`), `override` (`on`, `endsAt`, `remainingSeconds`, `untilAuto`), `cycle`, `held`, and `heldReason`. `untilAuto` stores a null `expiresAt`. A restart does not clear it, and it does not expire while the clock is untrusted. A timed override whose end passed during downtime is closed as `expired_during_downtime`
+
+`GET /api/history` `summary` is `{ now, min, max, average, timeInTargetHours, totalHours, todayMin, todayMax, hoursOutOfRange }`. `now` is the latest valid raw reading. `min`, `max`, and `average` stay the window aggregates. `todayMin` and `todayMax` are that local calendar day. `totalHours` is the window length. `bands[]` splits temperature, humidity, and VPD into day and night from the fruiting photoperiod, which is the night shading. Other metrics get one `always` band when fruiting has a range. `actuatorRuns[]` is the pump-on lane. Values stay in °C.
+
+Latch rules, with no firmware confirmation in this cut: a latch row survives process restart. `POST .../ack` never turns the pump on and never sends a relay command. The latch clears only when `commandId` is present, the device is not offline, the input is known, and the input reads clear. The same `commandId` and the same `by`/`note` replay the stored result with `replayed: true`. The same `commandId` with a different body is `409` `key_reuse` and does not replace the stored result. A missing `commandId` is `400` `missing_idempotency_key`. An unknown node or cutoff is `404`. An input that is still active is `409` `input_tripped`. An offline device or an unknown input is `409` `input_state_unknown`. While a latch is tripped or clearing, a pump on command or an on override is `409`, and the control loop holds that one pump off. There is one pump. Lights, fan, and exhaust are not held by the leak or low-low latch.
+
+Devices expose stable `nodeId` values beside the GUID. The seeded boards are `climate-01` and `actuator-01`. The canopy sensors are `dht11-01` and `dht11-rh-01`. The Atlas EZO pH sensor is `ezo-ph-01` on `climate-01`, installed, with no driver and no samples until a reading is posted. Setting that row's `installed` flag to false takes the pH tile back to `notInstalled`.
+
+`GET /api/readings/current` and dashboard `readings` include one object per installed sensor that has a sample. MQ135 air quality is `metric` `airQuality` and `unit` `counts`. It is not the `co2` home tile and not `vocIndex`. `GET /api/history?metric=airQuality` returns those counts (`air_quality` and `airquality` select the same series). Warm-up and failed DHT samples are not points. Temperature in these APIs stays °C; `GET /getdata` Fahrenheit is converted before it is stored. Home `metrics[]` does not gain a tile. The contract for that route is `docs/esp8266.md`.
+
+`GET /api/system/status` includes `serverVersion` (configuration `Hydrotronics:ServerVersion`, `1.0.0` in development). `Hydroponics:ServerVersion` is used when the new value is absent. `hostUptimeSeconds` is the Pi uptime the System screen should show. `serverUptimeSeconds` is this process's uptime. The value is a version string, not a product name.
+
+`PUT /api/profile/setpoints` and `PUT /api/stages/{key}/setpoints` rewrite `alarmWhenWarning` and `alarmWhenCritical` for each saved row. Restore-defaults still copies the embedded alarm lines. Calibration `dueState` is `ok`, `dueSoon`, or `overdue`.
+
+The field-by-field screen contract, including SignalR payloads, is `docs/ui-api-contract.md`.
+
+On startup the server reloads SQLite, records a restart, and recomputes desired state. A clean process stop is `clean_shutdown`. A stop without that marker is `crash` when the last heartbeat is under two minutes old, and `power_loss` when it is older. The first boot is `service_restart`. Overrides and one-shots whose absolute end is already past are closed with `expired_during_downtime` and are not run. Schedules are evaluated at the current time, so a missed irrigation pulse is not replayed. A dose still `started` becomes `aborted` and the rest is not delivered. Dosing stays locked after a restart. A safety latch is not cleared by any of this, and acknowledging it does not turn the pump on.
+
+`timeTrusted` is true only when the host clock is synced, or when `Hydrotronics:TimeTrust` is `trusted` (`Hydroponics:TimeTrust` is the fallback). While it is false, expiry and schedule edges are held, lights keep their last state, and the fan, exhaust, pump, and any continuous output stay off. The desired-state `offlinePolicy` is `cached_schedule` with `missingCache: all_off`. A missing or corrupt cache keeps every output off, including circulation and aeration.
+
+SignalR events: `ReadingsReceived`, `ActuatorStateChanged`, `DeviceStatusChanged`, `AlertRaised`, `TimersUpdated`, `SystemStatusUpdated`, `LatchesUpdated`, `RestartRecorded`. `ActuatorStateChanged` is the REST actuator object, including `mode`, `override`, `held`, `timer`, and `cycle`. `SystemStatusUpdated` is raised about every 10 seconds. `ReadingsReceived` is sent on every poll that stored a sample, including when the number did not change, so Home, the 14-day pills, and Trends stay current overnight and across local midnight. A failed send does not stop the poll loop. Timer payloads include `endsAt` so the UI can count down between pushes. Startup is derived on each dashboard read, so there is no `StartupStateChanged` event.
+
+The hub keep-alive is 15 seconds, the server client timeout is 60 seconds, and the handshake timeout is 30 seconds. The Avalonia connection should set its server timeout to at least 60 seconds. The old 30-second default is what produced `Server timeout (30000.00ms)` on the Pi.
+
+Errors use Problem Details. 401 is a bad or missing key, including an unknown device id on the push routes. 404 is a missing row. 409 is a conflict such as commanding on while an interlock is blocking, or extending a timer that is not running. 400 is a validation error.
+
+Simulated mode seeds two devices when the database is empty:
+
+- sensor `11111111-1111-4111-8111-111111111111`, key `sim-sensor-key`
+- relay `22222222-2222-4222-8222-222222222222`, key `sim-relay-key`
+
+The development frontend key is `dev-frontend-key`.
