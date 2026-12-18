@@ -43,8 +43,15 @@ public static class DependencyInjection
         services.AddSingleton<ProcessBoot>();
         services.AddSingleton<IClockTrust, SystemClockTrust>();
         services.Configure<TimeSyncOptions>(configuration.GetSection(TimeSyncOptions.Section));
+        var timeHelper = configuration["Hydrotronics:TimeHelperPath"];
+        if (string.IsNullOrWhiteSpace(timeHelper))
+        {
+            timeHelper = configuration["Hydroponics:TimeHelperPath"];
+        }
+
+        var timeHelperPath = string.IsNullOrWhiteSpace(timeHelper) ? HydrotronicsOsClock.DefaultPath : timeHelper.Trim();
         services.AddSingleton<IOsClock>(sp => new HydrotronicsOsClock(
-            HydrotronicsOsClock.DefaultPath,
+            timeHelperPath,
             sp.GetRequiredService<ILogger<HydrotronicsOsClock>>()));
         services.AddScoped<ISystemTimeService, SystemTimeService>();
         if (hydro.IsSimulated)

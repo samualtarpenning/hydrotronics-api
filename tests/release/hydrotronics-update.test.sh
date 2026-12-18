@@ -444,12 +444,22 @@ assert_eq "last pruned install" "BUILD6" "$(tr -d '\n' < "${FIXTURE}/opt/hydrotr
 assert_eq "last pruned version" "v1.0.6" "$(tr -d '[:space:]' < "${FIXTURE}/opt/hydrotronics/.release-version")"
 
 # install-updater writes a root-owned script and a visudo-checked sudoers drop-in.
+# Keep the time helper, its sudoers file, and the timer units out of /usr and /etc.
+# The release job runs this script before dotnet test, and a real
+# /usr/local/bin/hydrotronics-time would let the API tests drive the runner clock.
 INSTALL_TMP="$(mktemp -d)"
-sudo mkdir -p "${INSTALL_TMP}/sudoers" "${INSTALL_TMP}/bin"
-sudo -n \
-  HYDROTRONICS_UPDATER_DEST="${INSTALL_TMP}/bin/hydrotronics-update" \
-  HYDROTRONICS_SUDOERS_PATH="${INSTALL_TMP}/sudoers/hydrotronics-update" \
-  bash "${INSTALLER}" "${UPDATER}"
+sudo mkdir -p "${INSTALL_TMP}/sudoers" "${INSTALL_TMP}/bin" "${INSTALL_TMP}/systemd"
+install_out="$(
+  sudo -n \
+    HYDROTRONICS_UPDATER_DEST="${INSTALL_TMP}/bin/hydrotronics-update" \
+    HYDROTRONICS_SUDOERS_PATH="${INSTALL_TMP}/sudoers/hydrotronics-update" \
+    HYDROTRONICS_TIME_DEST="${INSTALL_TMP}/bin/hydrotronics-time" \
+    HYDROTRONICS_TIME_SUDOERS_PATH="${INSTALL_TMP}/sudoers/hydrotronics-time" \
+    HYDROTRONICS_SYSTEMD_UNIT_DIR="${INSTALL_TMP}/systemd" \
+    bash "${INSTALLER}" "${UPDATER}"
+)"
+assert_contains "time helper stays in the temp dir" "Installed ${INSTALL_TMP}/bin/hydrotronics-time" "${install_out}"
+assert_contains "timer not started on the host" "did not start it" "${install_out}"
 installed_mode="$(stat -c '%a' "${INSTALL_TMP}/bin/hydrotronics-update")"
 assert_eq "updater mode" "755" "${installed_mode}"
 bash -n "${INSTALL_TMP}/bin/hydrotronics-update"

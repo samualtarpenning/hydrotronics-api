@@ -61,6 +61,7 @@ public class ApiFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("Hydrotronics__SeedDemo", "true");
         Environment.SetEnvironmentVariable("HostMetrics__Source", "Push");
         Environment.SetEnvironmentVariable("Auth__ApiKey", "test-key");
+        Environment.SetEnvironmentVariable("Hydrotronics__TimeHelperPath", TestClock.AbsentHelperPath);
     }
 
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
@@ -74,7 +75,8 @@ public class ApiFactory : WebApplicationFactory<Program>
             ["Hydrotronics:SeedDemo"] = "true",
             ["HostMetrics:Source"] = "Push",
             ["Auth:ApiKey"] = "test-key",
-            ["Hydrotronics:TimeTrust"] = TimeTrust
+            ["Hydrotronics:TimeTrust"] = TimeTrust,
+            ["Hydrotronics:TimeHelperPath"] = TestClock.AbsentHelperPath
         }));
     }
 

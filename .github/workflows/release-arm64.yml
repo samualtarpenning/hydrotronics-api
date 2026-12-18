@@ -45,7 +45,7 @@ jobs:
       - name: Test release scripts
         run: |
           set -euo pipefail
-          bash -n deploy/compute-version.sh deploy/hydrotronics-update.sh deploy/install-updater.sh
+          bash -n deploy/compute-version.sh deploy/hydrotronics-update.sh deploy/install-updater.sh deploy/hydrotronics-time.sh
           bash tests/release/compute-version.test.sh
           bash tests/release/hydrotronics-update.test.sh
 
