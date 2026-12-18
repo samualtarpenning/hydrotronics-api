@@ -60,12 +60,12 @@ bash -n "${SCRIPT}"
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "${tmpdir}"' EXIT
 
-# No tags yet: the first release is v1.0.0, including breaking commits and a manual major.
+# No tags yet: the first release is v4.0.0, including breaking commits and a manual major.
 repo="${tmpdir}/none"
 git_init "${repo}"
 commit_msg "${repo}" -m "feat!: initial api"
-assert_eq "no tags" "v1.0.0" "$(version_of "${repo}")"
-assert_eq "no tags, manual major" "v1.0.0" "$(version_of "${repo}" --event workflow_dispatch --bump major)"
+assert_eq "no tags" "v4.0.0" "$(version_of "${repo}")"
+assert_eq "no tags, manual major" "v4.0.0" "$(version_of "${repo}" --event workflow_dispatch --bump major)"
 
 # Non-semver tags do not count as a starting point.
 repo="${tmpdir}/ignored"
@@ -76,7 +76,7 @@ git -C "${repo}" tag archive/legacy
 git -C "${repo}" tag v1.0.0-rc.1
 git -C "${repo}" tag v1
 commit_msg "${repo}" -m "feat: add a sensor"
-assert_eq "ignore latest and archive tags" "v1.0.0" "$(version_of "${repo}")"
+assert_eq "ignore latest and archive tags" "v4.0.0" "$(version_of "${repo}")"
 
 # Patch: a normal subject, fix:, and chore: after v1.2.3.
 repo="${tmpdir}/patch"
@@ -84,11 +84,11 @@ git_init "${repo}"
 commit_msg "${repo}" -m "chore: base"
 git -C "${repo}" tag v1.2.3
 commit_msg "${repo}" -m "Tighten the pump latch"
-assert_eq "normal commit" "v1.2.4" "$(version_of "${repo}" --event push --ref refs/heads/master --bump auto)"
+assert_eq "normal commit" "v4.2.4" "$(version_of "${repo}" --event push --ref refs/heads/master --bump auto)"
 commit_msg "${repo}" -m "fix: null sensor"
 commit_msg "${repo}" -m "chore: tidy logs"
 commit_msg "${repo}" -m "Feature: not a conventional feat"
-assert_eq "fix and chore stay on patch" "v1.2.4" "$(version_of "${repo}")"
+assert_eq "fix and chore stay on patch" "v4.2.4" "$(version_of "${repo}")"
 
 # Minor: feat: and feat(scope): beat an earlier fix.
 repo="${tmpdir}/minor"
@@ -97,37 +97,38 @@ commit_msg "${repo}" -m "chore: base"
 git -C "${repo}" tag v1.2.3
 commit_msg "${repo}" -m "fix: latch"
 commit_msg "${repo}" -m "feat: add nightly flush"
-assert_eq "feat: minor" "v1.3.0" "$(version_of "${repo}")"
+assert_eq "feat: minor" "v4.3.0" "$(version_of "${repo}")"
 
 repo="${tmpdir}/minor-scope"
 git_init "${repo}"
 commit_msg "${repo}" -m "chore: base"
 git -C "${repo}" tag v1.2.3
 commit_msg "${repo}" -m "feat(api): expose the release version"
-assert_eq "feat(scope): minor" "v1.3.0" "$(version_of "${repo}")"
+assert_eq "feat(scope): minor" "v4.3.0" "$(version_of "${repo}")"
 
 # Major: subject bang prefix and breaking footers beat feat:.
+# A computed major below 4 is raised to 4, so these land on v4.0.0.
 repo="${tmpdir}/major-bang"
 git_init "${repo}"
 commit_msg "${repo}" -m "chore: base"
 git -C "${repo}" tag v1.2.3
 commit_msg "${repo}" -m "feat: add a screen"
 commit_msg "${repo}" -m "feat!: rename the relay contract"
-assert_eq "feat!: major" "v2.0.0" "$(version_of "${repo}")"
+assert_eq "feat!: major" "v4.0.0" "$(version_of "${repo}")"
 
 repo="${tmpdir}/major-scope"
 git_init "${repo}"
 commit_msg "${repo}" -m "chore: base"
 git -C "${repo}" tag v1.4.0
 commit_msg "${repo}" -m "fix(api)!: drop the legacy header"
-assert_eq "fix(api)!: major" "v2.0.0" "$(version_of "${repo}")"
+assert_eq "fix(api)!: major" "v4.0.0" "$(version_of "${repo}")"
 
 repo="${tmpdir}/major-footer"
 git_init "${repo}"
 commit_msg "${repo}" -m "chore: base"
 git -C "${repo}" tag v1.4.0
 commit_msg "${repo}" -m "refactor: split the hub" -m "BREAKING CHANGE: clients must send the new header"
-assert_eq "BREAKING CHANGE: major" "v2.0.0" "$(version_of "${repo}")"
+assert_eq "BREAKING CHANGE: major" "v4.0.0" "$(version_of "${repo}")"
 
 repo="${tmpdir}/major-hyphen"
 git_init "${repo}"
@@ -146,7 +147,7 @@ git -C "${repo}" tag v1.10.0
 git -C "${repo}" tag latest
 git -C "${repo}" tag archive/v9.9.9
 commit_msg "${repo}" -m "fix: clock skew"
-assert_eq "highest semver tag" "v1.10.1" "$(version_of "${repo}")"
+assert_eq "highest semver tag" "v4.10.1" "$(version_of "${repo}")"
 
 # Manual workflow_dispatch overrides commit classification.
 repo="${tmpdir}/manual"
@@ -154,17 +155,17 @@ git_init "${repo}"
 commit_msg "${repo}" -m "chore: base"
 git -C "${repo}" tag v1.2.3
 commit_msg "${repo}" -m "feat!: breaking rename"
-assert_eq "dispatch patch overrides breaking" "v1.2.4" "$(version_of "${repo}" --event workflow_dispatch --bump patch)"
-assert_eq "dispatch minor overrides breaking" "v1.3.0" "$(version_of "${repo}" --event workflow_dispatch --bump minor)"
-assert_eq "dispatch major" "v2.0.0" "$(version_of "${repo}" --event workflow_dispatch --bump major)"
-assert_eq "dispatch auto still breaking" "v2.0.0" "$(version_of "${repo}" --event workflow_dispatch --bump auto)"
+assert_eq "dispatch patch overrides breaking" "v4.2.4" "$(version_of "${repo}" --event workflow_dispatch --bump patch)"
+assert_eq "dispatch minor overrides breaking" "v4.3.0" "$(version_of "${repo}" --event workflow_dispatch --bump minor)"
+assert_eq "dispatch major" "v4.0.0" "$(version_of "${repo}" --event workflow_dispatch --bump major)"
+assert_eq "dispatch auto still breaking" "v4.0.0" "$(version_of "${repo}" --event workflow_dispatch --bump auto)"
 
 repo="${tmpdir}/manual-chore"
 git_init "${repo}"
 commit_msg "${repo}" -m "chore: base"
 git -C "${repo}" tag v1.2.3
 commit_msg "${repo}" -m "chore: comments only"
-assert_eq "dispatch minor overrides chore" "v1.3.0" "$(version_of "${repo}" --event workflow_dispatch --bump minor)"
+assert_eq "dispatch minor overrides chore" "v4.3.0" "$(version_of "${repo}" --event workflow_dispatch --bump minor)"
 
 # An explicit semver tag push is that version, not an automatic bump.
 repo="${tmpdir}/explicit"
@@ -173,6 +174,7 @@ commit_msg "${repo}" -m "chore: base"
 git -C "${repo}" tag v1.2.3
 commit_msg "${repo}" -m "feat!: would have been major"
 assert_eq "explicit tag" "v3.4.5" "$(version_of "${repo}" --event push --ref refs/tags/v3.4.5 --bump auto)"
+assert_eq "explicit tag below the floor" "v1.1.1" "$(version_of "${repo}" --event push --ref refs/tags/v1.1.1 --bump auto)"
 
 set +e
 explicit_err="$(version_of "${repo}" --event push --ref refs/tags/v1.2 2>&1 >/dev/null)"
@@ -205,9 +207,9 @@ assert_eq "unchanged assembly" "1.2.3.0" "$(github_value "${github}" assembly_ve
 assert_eq "unchanged informational" "1.2.3+abcdef1234567890" "$(github_value "${github}" informational_version)"
 
 github="$(version_of "${repo}" --format github --event workflow_dispatch --bump minor --sha deadbeef)"
-assert_eq "manual bump with no new commits" "v1.3.0" "$(github_value "${github}" version)"
+assert_eq "manual bump with no new commits" "v4.3.0" "$(github_value "${github}" version)"
 assert_eq "manual bump is not unchanged" "false" "$(github_value "${github}" unchanged)"
-assert_eq "manual informational" "1.3.0+deadbeef" "$(github_value "${github}" informational_version)"
+assert_eq "manual informational" "4.3.0+deadbeef" "$(github_value "${github}" informational_version)"
 
 # previous is the greatest semver strictly below the release.
 repo="${tmpdir}/previous"
@@ -218,8 +220,48 @@ git -C "${repo}" tag v1.2.3
 commit_msg "${repo}" -m "fix: one"
 github="$(version_of "${repo}" --format github)"
 assert_eq "previous tag" "v1.2.3" "$(github_value "${github}" previous)"
-assert_eq "previous version" "v1.2.4" "$(github_value "${github}" version)"
+assert_eq "previous version" "v4.2.4" "$(github_value "${github}" version)"
 assert_eq "previous unchanged" "false" "$(github_value "${github}" unchanged)"
+
+# Major floor: a bump from below v4 keeps the bumped minor and patch.
+repo="${tmpdir}/floor-patch"
+git_init "${repo}"
+commit_msg "${repo}" -m "chore: base"
+git -C "${repo}" tag v1.1.1
+commit_msg "${repo}" -m "fix: latch the pump"
+assert_eq "v1.1.1 patch lifts to v4" "v4.1.2" "$(version_of "${repo}")"
+assert_eq "v1.1.1 manual patch lifts to v4" "v4.1.2" "$(version_of "${repo}" --event workflow_dispatch --bump patch)"
+
+repo="${tmpdir}/floor-minor"
+git_init "${repo}"
+commit_msg "${repo}" -m "chore: base"
+git -C "${repo}" tag v1.1.1
+commit_msg "${repo}" -m "feat: add nightly flush"
+assert_eq "v1.1.1 minor lifts to v4" "v4.2.0" "$(version_of "${repo}")"
+assert_eq "v1.1.1 manual minor lifts to v4" "v4.2.0" "$(version_of "${repo}" --event workflow_dispatch --bump minor)"
+
+# At major 4 the floor does not change the bump, and a breaking change goes to v5.
+repo="${tmpdir}/floor-current-patch"
+git_init "${repo}"
+commit_msg "${repo}" -m "chore: base"
+git -C "${repo}" tag v4.1.2
+commit_msg "${repo}" -m "fix: clock skew"
+assert_eq "v4 patch" "v4.1.3" "$(version_of "${repo}")"
+
+repo="${tmpdir}/floor-current-minor"
+git_init "${repo}"
+commit_msg "${repo}" -m "chore: base"
+git -C "${repo}" tag v4.1.2
+commit_msg "${repo}" -m "feat: expose server version"
+assert_eq "v4 minor" "v4.2.0" "$(version_of "${repo}")"
+
+repo="${tmpdir}/floor-current-major"
+git_init "${repo}"
+commit_msg "${repo}" -m "chore: base"
+git -C "${repo}" tag v4.1.2
+commit_msg "${repo}" -m "feat!: rename the relay contract"
+assert_eq "v4 breaking change" "v5.0.0" "$(version_of "${repo}")"
+assert_eq "v4 manual major" "v5.0.0" "$(version_of "${repo}" --event workflow_dispatch --bump major)"
 
 # Workflow contract: permissions, full git history, and the release shape.
 require_workflow() {

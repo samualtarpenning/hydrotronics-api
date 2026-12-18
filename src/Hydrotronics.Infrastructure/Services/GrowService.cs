@@ -9,6 +9,7 @@ using Hydrotronics.Application.Exceptions;
 using Hydrotronics.Application.Metrics;
 using Hydrotronics.Application.Restart;
 using Hydrotronics.Application.Stages;
+using Hydrotronics.Application.Status;
 using Hydrotronics.Application.Trends;
 using Hydrotronics.Application.Notifications;
 using Hydrotronics.Application.Text;
@@ -58,6 +59,7 @@ public sealed partial class GrowService(
         var dto = new DashboardDto
         {
             GeneratedAt = now,
+            ServerVersion = ServerVersion.Current,
             Mode = _options.Mode,
             ActiveStage = settings.ActiveStageKey,
             ActiveStageName = stage?.Name ?? settings.ActiveStageKey,

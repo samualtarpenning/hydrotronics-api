@@ -1,11 +1,12 @@
 using Hydrotronics.Application.Contracts;
 using Hydrotronics.Application.Notifications;
+using Hydrotronics.Application.Status;
 using Hydrotronics.Application.Time;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Hydrotronics.Api.Realtime;
 
-public sealed class LiveHub(ISystemTimeService time, ILogger<LiveHub> logger) : Hub
+public sealed class LiveHub(ISystemTimeService time, ISystemStatusSource status, ILogger<LiveHub> logger) : Hub
 {
     public override async Task OnConnectedAsync()
     {
@@ -17,6 +18,16 @@ public sealed class LiveHub(ISystemTimeService time, ILogger<LiveHub> logger) : 
         catch (Exception ex) when (!Context.ConnectionAborted.IsCancellationRequested)
         {
             logger.LogWarning(ex, "TimeUpdated was not sent to the connecting client.");
+        }
+
+        try
+        {
+            var system = await status.BuildAsync(Context.ConnectionAborted);
+            await Clients.Caller.SendAsync("SystemStatusUpdated", system, Context.ConnectionAborted);
+        }
+        catch (Exception ex) when (!Context.ConnectionAborted.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "SystemStatusUpdated was not sent to the connecting client.");
         }
 
         await base.OnConnectedAsync();
