@@ -143,10 +143,17 @@ public sealed partial class GrowService
     {
         var now = time.GetUtcNow();
         var window = now.AddSeconds(-PhStability.WindowSeconds);
-        var values = await db.Readings.AsNoTracking()
+        var stored = await db.Readings.AsNoTracking()
             .Where(reading => reading.Metric == SensorMetric.Ph && reading.Quality != ReadingQuality.SensorFault && reading.RecordedAt >= window && reading.RecordedAt <= now)
-            .Select(reading => reading.Value)
+            .Select(reading => new { reading.RecordedAt, reading.Value })
             .ToListAsync(cancellationToken);
+        var live = _liveReadings.SamplesSince(window)
+            .Where(reading => reading.Metric == SensorMetric.Ph && reading.Quality != ReadingQuality.SensorFault && reading.RecordedAt <= now)
+            .Select(reading => new { reading.RecordedAt, reading.Value });
+        var values = stored.Concat(live)
+            .GroupBy(reading => (reading.RecordedAt, reading.Value))
+            .Select(group => group.First().Value)
+            .ToList();
         var dosing = await db.DosingStates.AsNoTracking().FirstOrDefaultAsync(item => item.Id == 1, cancellationToken);
         var index = Array.IndexOf(PhWizard.Kinds, session.StepKind);
         return new CalibrationSessionDto

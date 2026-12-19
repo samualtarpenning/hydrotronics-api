@@ -68,7 +68,11 @@ public sealed partial class GrowService
             logger.LogWarning(ex, "Calibration alarm step failed.");
         }
 
-        await StepAsync("aggregation", now, () => AggregateIfDueAsync(now, cancellationToken), cancellationToken);
+        await StepAsync("aggregation", now, async () =>
+        {
+            await PersistReadingsIfDueAsync(now, cancellationToken);
+            await AggregateIfDueAsync(now, cancellationToken);
+        }, cancellationToken);
         try
         {
             await PublishTimersAsync(cancellationToken);
@@ -102,7 +106,7 @@ public sealed partial class GrowService
     private async Task PollAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         var devices = await db.Devices.Include(device => device.Sensors).Include(device => device.Actuators).ToListAsync(cancellationToken);
-        var stored = new List<SensorReading>();
+        var changed = new List<SensorReading>();
         foreach (var device in devices)
         {
             var result = await gateway.PollAsync(new DeviceEndpoint(device.Id, device.Role, device.Host, device.DeviceKey), cancellationToken);
@@ -114,7 +118,7 @@ public sealed partial class GrowService
 
             ApplyPresence(device, result.Firmware, result.Mac, result.UptimeSeconds, result.Rssi, result.Ip, now);
             await ClearAlertAsync($"device:{device.Id}:offline", now, cancellationToken);
-            stored.AddRange(await IngestAsync(device, result.Readings, ReadingSource.Poll, now, cancellationToken));
+            changed.AddRange((await IngestAsync(device, result.Readings, ReadingSource.Poll, now, cancellationToken)).Changed);
             foreach (var relay in result.Relays)
             {
                 var actuator = device.Actuators.FirstOrDefault(item => item.RelayIndex == relay.N);
@@ -131,12 +135,12 @@ public sealed partial class GrowService
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        // Every stored sample is broadcast, including a repeat of the previous value.
-        // Home, the 14-day pills, and Trends stay current overnight and across local midnight
-        // from these events. Identical numbers are not dropped.
-        if (stored.Count > 0)
+        // Broadcast only readings whose value or error state changed. The kiosk
+        // then reloads GET /api/dashboard and GET /api/readings/current, which
+        // both read the in-memory live store.
+        if (changed.Count > 0)
         {
-            await _live.ReadingsAsync(stored.Select(MapReading).ToList(), cancellationToken);
+            await _live.ReadingsAsync(changed.Select(MapReading).ToList(), cancellationToken);
         }
     }
 
@@ -172,10 +176,11 @@ public sealed partial class GrowService
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task<List<SensorReading>> IngestAsync(Device device, IReadOnlyList<WireReading> readings, ReadingSource source, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<IngestResult> IngestAsync(Device device, IReadOnlyList<WireReading> readings, ReadingSource source, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var policy = await SensorFaultPolicyLoader.LoadAsync(db, cancellationToken);
         var stored = new List<SensorReading>();
+        var changed = new List<SensorReading>();
         foreach (var reading in readings)
         {
             if (!SensorMetricParser.TryParse(reading.Metric, out var metric))
@@ -186,10 +191,15 @@ public sealed partial class GrowService
             var sensor = device.Sensors.FirstOrDefault(item => item.Enabled && item.Installed && item.Metric == metric);
             if (reading.Value is null || !string.IsNullOrWhiteSpace(reading.Error))
             {
+                var error = reading.Error ?? "Sensor read failed.";
                 if (sensor is not null)
                 {
                     sensor.LastFailureAt = now;
-                    sensor.LastFailureError = reading.Error ?? "Sensor read failed.";
+                    sensor.LastFailureError = error;
+                    if (_liveReadings.NoteError(sensor.Id, error) && _liveReadings.LatestForSensor(sensor.Id) is SensorReading previous)
+                    {
+                        changed.Add(previous);
+                    }
                 }
 
                 continue;
@@ -223,12 +233,23 @@ public sealed partial class GrowService
                 Source = source,
                 Quality = quality
             };
-            db.Readings.Add(row);
             stored.Add(row);
+            if (_liveReadings.Record(row))
+            {
+                changed.Add(row);
+            }
         }
 
-        stored.AddRange(await DeriveVpdAsync(device, stored, now, cancellationToken));
-        return stored;
+        foreach (var vpd in await DeriveVpdAsync(device, stored, now, cancellationToken))
+        {
+            stored.Add(vpd);
+            if (_liveReadings.Record(vpd))
+            {
+                changed.Add(vpd);
+            }
+        }
+
+        return new IngestResult(changed);
     }
 
     private Sensor EnsureAirQualitySensor(Device device)
@@ -307,6 +328,12 @@ public sealed partial class GrowService
 
     private async Task<List<SamplePoint>> RateBaselineAsync(Guid sensorId, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        var live = _liveReadings.RateBaseline(sensorId, now);
+        if (live.Count > 0)
+        {
+            return live.ToList();
+        }
+
         var windowStart = now - SensorFaultDetector.MinimumRateWindow;
         var baseline = await db.Readings.AsNoTracking()
             .Where(item => item.SensorId == sensorId && item.Quality == ReadingQuality.Valid && item.RecordedAt <= windowStart)
@@ -328,23 +355,16 @@ public sealed partial class GrowService
 
     private async Task<List<SensorReading>> DeriveVpdAsync(Device device, IReadOnlyList<SensorReading> batch, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var temperature = batch.LastOrDefault(item => item.Metric == SensorMetric.Temperature && item.Quality == ReadingQuality.Valid);
-        var humidity = batch.LastOrDefault(item => item.Metric == SensorMetric.Humidity && item.Quality == ReadingQuality.Valid);
-        if (temperature is null)
-        {
-            temperature = await db.Readings
+        var temperature = batch.LastOrDefault(item => item.Metric == SensorMetric.Temperature && item.Quality == ReadingQuality.Valid)
+            ?? PreferLive(_liveReadings.Latest(device.Id, SensorMetric.Temperature), await db.Readings
                 .Where(item => item.DeviceId == device.Id && item.Metric == SensorMetric.Temperature && item.Quality == ReadingQuality.Valid)
                 .OrderByDescending(item => item.RecordedAt)
-                .FirstOrDefaultAsync(cancellationToken);
-        }
-
-        if (humidity is null)
-        {
-            humidity = await db.Readings
+                .FirstOrDefaultAsync(cancellationToken));
+        var humidity = batch.LastOrDefault(item => item.Metric == SensorMetric.Humidity && item.Quality == ReadingQuality.Valid)
+            ?? PreferLive(_liveReadings.Latest(device.Id, SensorMetric.Humidity), await db.Readings
                 .Where(item => item.DeviceId == device.Id && item.Metric == SensorMetric.Humidity && item.Quality == ReadingQuality.Valid)
                 .OrderByDescending(item => item.RecordedAt)
-                .FirstOrDefaultAsync(cancellationToken);
-        }
+                .FirstOrDefaultAsync(cancellationToken));
         if (temperature is null || humidity is null || (temperature.RecordedAt - humidity.RecordedAt).Duration() > TimeSpan.FromMinutes(2))
         {
             return [];
@@ -356,18 +376,19 @@ public sealed partial class GrowService
             return [];
         }
 
-        var row = new SensorReading
-        {
-            DeviceId = device.Id,
-            Metric = SensorMetric.Vpd,
-            Value = vpd.Value,
-            Unit = "kPa",
-            RecordedAt = now,
-            Source = ReadingSource.Derived,
-            Quality = ReadingQuality.Derived
-        };
-        db.Readings.Add(row);
-        return [row];
+        return
+        [
+            new SensorReading
+            {
+                DeviceId = device.Id,
+                Metric = SensorMetric.Vpd,
+                Value = vpd.Value,
+                Unit = "kPa",
+                RecordedAt = now,
+                Source = ReadingSource.Derived,
+                Quality = ReadingQuality.Derived
+            }
+        ];
     }
 
     private async Task EvaluateFaultsAndAlarmsAsync(DateTimeOffset now, CancellationToken cancellationToken)
@@ -377,12 +398,16 @@ public sealed partial class GrowService
         foreach (var sensor in sensors)
         {
             var windowStart = now.AddMinutes(-policy.StuckWindowMinutes);
-            var samples = await db.Readings.AsNoTracking()
-                .Where(item => item.SensorId == sensor.Id && item.RecordedAt >= windowStart && item.Quality != ReadingQuality.SensorFault)
-                .OrderBy(item => item.RecordedAt)
-                .Select(item => new SamplePoint(item.RecordedAt, item.Value))
-                .ToListAsync(cancellationToken);
-            var latest = await db.Readings.AsNoTracking().Where(item => item.SensorId == sensor.Id).OrderByDescending(item => item.RecordedAt).Select(item => (double?)item.Value).FirstOrDefaultAsync(cancellationToken);
+            var liveSamples = _liveReadings.ValidSamples(sensor.Id, windowStart, now);
+            var samples = liveSamples.Count > 0
+                ? liveSamples.ToList()
+                : await db.Readings.AsNoTracking()
+                    .Where(item => item.SensorId == sensor.Id && item.RecordedAt >= windowStart && item.Quality != ReadingQuality.SensorFault)
+                    .OrderBy(item => item.RecordedAt)
+                    .Select(item => new SamplePoint(item.RecordedAt, item.Value))
+                    .ToListAsync(cancellationToken);
+            var latestLive = _liveReadings.LatestForSensor(sensor.Id);
+            var latest = latestLive?.Value ?? await db.Readings.AsNoTracking().Where(item => item.SensorId == sensor.Id).OrderByDescending(item => item.RecordedAt).Select(item => (double?)item.Value).FirstOrDefaultAsync(cancellationToken);
             var (min, max) = EffectiveRange(sensor, policy);
             var fault = SensorFaultDetector.Detect(new FaultInput(
                 sensor.Metric,
@@ -441,10 +466,12 @@ public sealed partial class GrowService
                 continue;
             }
 
-            var sample = await db.Readings.AsNoTracking()
-                .Where(item => item.Metric == metric && item.Quality != ReadingQuality.SensorFault)
-                .OrderByDescending(item => item.RecordedAt)
-                .FirstOrDefaultAsync(cancellationToken);
+            var sample = PreferLive(
+                _liveReadings.LatestMetric(metric.Value) is SensorReading live && live.Quality != ReadingQuality.SensorFault ? live : null,
+                await db.Readings.AsNoTracking()
+                    .Where(item => item.Metric == metric && item.Quality != ReadingQuality.SensorFault)
+                    .OrderByDescending(item => item.RecordedAt)
+                    .FirstOrDefaultAsync(cancellationToken));
             if (sample is null)
             {
                 continue;
@@ -626,6 +653,40 @@ public sealed partial class GrowService
         return decision.Source == CommandSource.Interlock && decision.DesiredOn == false;
     }
 
+    private async Task PersistReadingsIfDueAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var interval = TimeSpan.FromMinutes(Math.Max(1, _options.ReadingPersistIntervalMinutes));
+        if (cadence.LastReadingPersistUtc is not DateTimeOffset last)
+        {
+            cadence.LastReadingPersistUtc = now;
+            return;
+        }
+
+        if (now - last < interval)
+        {
+            return;
+        }
+
+        foreach (var reading in _liveReadings.LatestSnapshot())
+        {
+            db.Readings.Add(new SensorReading
+            {
+                DeviceId = reading.DeviceId,
+                SensorId = reading.SensorId,
+                Metric = reading.Metric,
+                Value = reading.Value,
+                Unit = reading.Unit,
+                RecordedAt = reading.RecordedAt,
+                Source = reading.Source,
+                Quality = reading.Quality
+            });
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        _liveReadings.Trim(now);
+        cadence.LastReadingPersistUtc = now;
+    }
+
     private async Task AggregateIfDueAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (cadence.LastAggregationUtc is DateTimeOffset last && now - last < TimeSpan.FromMinutes(Math.Max(1, _options.AggregationIntervalMinutes)))
@@ -634,10 +695,17 @@ public sealed partial class GrowService
         }
 
         var since = now.AddHours(-48);
-        var samples = await db.Readings.AsNoTracking()
+        var stored = await db.Readings.AsNoTracking()
             .Where(reading => reading.RecordedAt >= since)
             .Select(reading => new ReadingSample(reading.DeviceId, reading.Metric, reading.Value, reading.RecordedAt, reading.Quality))
             .ToListAsync(cancellationToken);
+        var live = _liveReadings.SamplesSince(since)
+            .Select(reading => new ReadingSample(reading.DeviceId, reading.Metric, reading.Value, reading.RecordedAt, reading.Quality));
+        var samples = stored
+            .Concat(live)
+            .GroupBy(sample => (sample.DeviceId, sample.Metric, sample.RecordedAt, sample.Value, sample.Quality))
+            .Select(group => group.First())
+            .ToList();
         var buckets = HourlyAggregator.Aggregate(samples);
         var existing = await db.HourlyAggregates.Where(row => row.HourStart >= since).ToListAsync(cancellationToken);
         foreach (var bucket in buckets)
@@ -702,7 +770,10 @@ public sealed partial class GrowService
             .Where(reading => reading.Quality != ReadingQuality.SensorFault && reading.RecordedAt >= now.AddHours(-6))
             .Select(reading => new { reading.Metric, reading.Value, reading.RecordedAt })
             .ToListAsync(cancellationToken);
-        var latest = recent.GroupBy(reading => reading.Metric).ToDictionary(group => group.Key, group => group.OrderByDescending(reading => reading.RecordedAt).First());
+        var liveRecent = _liveReadings.LatestSnapshot()
+            .Where(reading => reading.Quality != ReadingQuality.SensorFault && reading.RecordedAt >= now.AddHours(-6))
+            .Select(reading => new { reading.Metric, reading.Value, reading.RecordedAt });
+        var latest = recent.Concat(liveRecent).GroupBy(reading => reading.Metric).ToDictionary(group => group.Key, group => group.OrderByDescending(reading => reading.RecordedAt).First());
         bool Healthy(SensorMetric metric, Guid? deviceId)
         {
             if (metric == SensorMetric.Vpd)
@@ -834,20 +905,39 @@ public sealed partial class GrowService
         var readings = new List<SensorReading>();
         foreach (var sensor in sensors)
         {
-            var reading = await db.Readings.AsNoTracking().Where(item => item.SensorId == sensor.Id).OrderByDescending(item => item.RecordedAt).FirstOrDefaultAsync(cancellationToken);
+            var reading = PreferLive(
+                _liveReadings.LatestForSensor(sensor.Id),
+                await db.Readings.AsNoTracking().Where(item => item.SensorId == sensor.Id).OrderByDescending(item => item.RecordedAt).FirstOrDefaultAsync(cancellationToken));
             if (reading is not null)
             {
                 readings.Add(reading);
             }
         }
 
-        var vpd = await db.Readings.AsNoTracking().Where(item => item.Metric == SensorMetric.Vpd && item.RecordedAt >= now.AddHours(-6)).OrderByDescending(item => item.RecordedAt).FirstOrDefaultAsync(cancellationToken);
+        var vpd = PreferLive(
+            _liveReadings.LatestVpd() is SensorReading liveVpd && liveVpd.RecordedAt >= now.AddHours(-6) ? liveVpd : null,
+            await db.Readings.AsNoTracking().Where(item => item.Metric == SensorMetric.Vpd && item.RecordedAt >= now.AddHours(-6)).OrderByDescending(item => item.RecordedAt).FirstOrDefaultAsync(cancellationToken));
         if (vpd is not null)
         {
             readings.Add(vpd);
         }
 
         return readings;
+    }
+
+    private static SensorReading? PreferLive(SensorReading? live, SensorReading? stored)
+    {
+        if (live is null)
+        {
+            return stored;
+        }
+
+        if (stored is null || live.RecordedAt >= stored.RecordedAt)
+        {
+            return live;
+        }
+
+        return stored;
     }
 
     private async Task<List<ParameterStatusDto>> ParameterStatusAsync(GrowSettings settings, List<Sensor> sensors, List<SensorReading> readings, DateTimeOffset now, CancellationToken cancellationToken)
@@ -865,7 +955,18 @@ public sealed partial class GrowService
             DateTimeOffset? recorded = null;
             if (setpoint.ParameterKey == "air_temp_24h_avg_c" && active)
             {
-                value = await db.Readings.Where(item => item.Metric == SensorMetric.Temperature && item.Quality != ReadingQuality.SensorFault && item.RecordedAt >= now.AddHours(-24)).AverageAsync(item => (double?)item.Value, cancellationToken);
+                var storedTemps = await db.Readings
+                    .Where(item => item.Metric == SensorMetric.Temperature && item.Quality != ReadingQuality.SensorFault && item.RecordedAt >= now.AddHours(-24))
+                    .Select(item => new { item.DeviceId, item.RecordedAt, item.Value })
+                    .ToListAsync(cancellationToken);
+                var liveTemps = _liveReadings.SamplesSince(now.AddHours(-24))
+                    .Where(item => item.Metric == SensorMetric.Temperature && item.Quality != ReadingQuality.SensorFault)
+                    .Select(item => new { item.DeviceId, item.RecordedAt, item.Value });
+                var temps = storedTemps.Concat(liveTemps)
+                    .GroupBy(item => (item.DeviceId, item.RecordedAt, item.Value))
+                    .Select(group => group.First().Value)
+                    .ToList();
+                value = temps.Count == 0 ? null : temps.Average();
                 recorded = value is null ? null : now;
             }
             else if (metric is SensorMetric measured)
@@ -1405,6 +1506,8 @@ public sealed partial class GrowService
         List<ManualOverrideSignal> Overrides,
         List<RuleSignal> Rules,
         List<InterlockSignal> Interlocks);
+
+    private sealed record IngestResult(List<SensorReading> Changed);
 }
 
 public static class GrowClock

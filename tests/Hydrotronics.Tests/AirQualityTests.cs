@@ -383,18 +383,18 @@ public class AirQualityApiTests : IClassFixture<ApiFactory>
         var history = await _client.GetFromJsonAsync<HistoryBody>("/api/history?metric=air_quality&bucket=raw");
         Assert.Equal("airQuality", history!.Metric);
         Assert.True(history.SensorInstalled);
-        Assert.Equal(16, Assert.Single(history.Points).Value);
+        Assert.Empty(history.Points);
         var temperatures = await _client.GetFromJsonAsync<HistoryBody>("/api/history?metric=temperature&bucket=raw");
-        var storedTemperature = Assert.Single(temperatures!.Points).Value;
-        Assert.Equal(celsius, storedTemperature!.Value, 3);
-        Assert.NotEqual(74.7, storedTemperature);
+        Assert.Empty(temperatures!.Points);
+        Assert.Equal(celsius, temperature.Value!.Value, 3);
+        Assert.NotEqual(74.7, temperature.Value);
         var co2History = await _client.GetFromJsonAsync<HistoryBody>("/api/history?metric=co2&bucket=raw");
         Assert.False(co2History!.SensorInstalled);
         Assert.Empty(co2History.Points);
 
         await PostAsync([new WireReading("air_quality", null, "counts", "warming up")]);
         var afterWarmup = await _client.GetFromJsonAsync<HistoryBody>("/api/history?metric=airquality&bucket=raw");
-        Assert.Equal(16, Assert.Single(afterWarmup!.Points).Value);
+        Assert.Empty(afterWarmup!.Points);
         var stillCurrent = await _client.GetFromJsonAsync<List<ReadingBody>>("/api/readings/current") ?? [];
         Assert.Equal(16, stillCurrent.Single(item => item.Metric == "airQuality").Value);
 
@@ -405,9 +405,9 @@ public class AirQualityApiTests : IClassFixture<ApiFactory>
             new WireReading("air_quality", 420, "counts", null)
         ]);
         var afterFailure = await _client.GetFromJsonAsync<HistoryBody>("/api/history?metric=temperature&bucket=raw");
-        Assert.Equal(celsius, Assert.Single(afterFailure!.Points).Value!.Value, 3);
+        Assert.Empty(afterFailure!.Points);
         var airHistory = await _client.GetFromJsonAsync<HistoryBody>("/api/history?metric=airQuality&bucket=raw");
-        Assert.Equal(new double?[] { 16, 420 }, airHistory!.Points.Select(point => point.Value).ToArray());
+        Assert.Empty(airHistory!.Points);
         var latest = await _client.GetFromJsonAsync<List<ReadingBody>>("/api/readings/current") ?? [];
         Assert.Equal(celsius, latest.Single(item => item.Metric == "temperature").Value!.Value, 3);
         Assert.Equal(420, latest.Single(item => item.Metric == "airQuality").Value);

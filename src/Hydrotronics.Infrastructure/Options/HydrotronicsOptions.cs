@@ -21,6 +21,7 @@ public sealed class HydrotronicsOptions
     public int LoopIntervalSeconds { get; set; } = 5;
     public int HeartbeatTimeoutSeconds { get; set; } = 45;
     public int AggregationIntervalMinutes { get; set; } = 5;
+    public int ReadingPersistIntervalMinutes { get; set; } = 60;
     public int RawRetentionDays { get; set; } = 14;
     public int HttpTimeoutSeconds { get; set; } = 3;
     public string SensorDeviceKey { get; set; } = "sim-sensor-key";

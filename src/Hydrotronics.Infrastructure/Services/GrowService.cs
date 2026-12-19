@@ -35,6 +35,7 @@ public sealed partial class GrowService(
     ServiceHealthTracker services,
     GrowSync gate,
     LoopCadence cadence,
+    LiveReadingStore liveReadings,
     TimeProvider time,
     IClockTrust clocks,
     ProcessBoot process,
@@ -43,6 +44,7 @@ public sealed partial class GrowService(
 {
     private readonly ILiveNotifier _live = new GuardingLiveNotifier(live, logger);
     private readonly HydrotronicsOptions _options = options.Value;
+    private readonly LiveReadingStore _liveReadings = liveReadings;
 
     public async Task<DashboardDto> DashboardAsync(CancellationToken cancellationToken)
     {
@@ -246,11 +248,11 @@ public sealed partial class GrowService(
         var device = await db.Devices.Include(item => item.Sensors).FirstOrDefaultAsync(item => item.Id == id, cancellationToken) ?? throw new NotFoundException("Device not found.");
         var now = time.GetUtcNow();
         ApplyPresence(device, device.FirmwareVersion, device.MacAddress, device.UptimeSeconds, device.WifiSignalDbm, device.ReportedIp, now);
-        var stored = await IngestAsync(device, readings ?? [], ReadingSource.Push, now, cancellationToken);
+        var ingested = await IngestAsync(device, readings ?? [], ReadingSource.Push, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
-        if (stored.Count > 0)
+        if (ingested.Changed.Count > 0)
         {
-            await _live.ReadingsAsync(stored.Select(MapReading).ToList(), cancellationToken);
+            await _live.ReadingsAsync(ingested.Changed.Select(MapReading).ToList(), cancellationToken);
         }
     }
 

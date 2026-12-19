@@ -37,6 +37,7 @@ public sealed class GrowSync
 public sealed class LoopCadence
 {
     public DateTimeOffset? LastAggregationUtc { get; set; }
+    public DateTimeOffset? LastReadingPersistUtc { get; set; }
 }
 
 public sealed class ServiceHealthTracker
@@ -477,7 +478,8 @@ public sealed class SystemStatusBuilder(
     IOptions<HostMetricsOptions> metrics,
     DataPaths paths,
     TimeProvider time,
-    ISystemTimeService systemTime) : ISystemStatusSource
+    ISystemTimeService systemTime,
+    Services.LiveReadingStore liveReadings) : ISystemStatusSource
 {
     public async Task<SystemStatusDto> BuildAsync(CancellationToken cancellationToken)
     {
@@ -485,11 +487,13 @@ public sealed class SystemStatusBuilder(
         var options = metrics.Value;
         var (document, stale) = host.View(now, TimeSpan.FromSeconds(Math.Max(1, options.StaleAfterSeconds)));
         var devices = await db.Devices.AsNoTracking().OrderBy(device => device.Name).ToListAsync(cancellationToken);
-        var lastReading = await db.Readings.AsNoTracking()
+        var storedLast = await db.Readings.AsNoTracking()
             .Where(reading => reading.Quality != Domain.ReadingQuality.SensorFault)
             .OrderByDescending(reading => reading.RecordedAt)
             .Select(reading => (DateTimeOffset?)reading.RecordedAt)
             .FirstOrDefaultAsync(cancellationToken);
+        var liveLast = liveReadings.LastValidUtc();
+        var lastReading = liveLast is DateTimeOffset live && (storedLast is null || live >= storedLast) ? live : storedLast;
         var alerts = await db.Alerts.CountAsync(alert => alert.Active, cancellationToken);
         var serviceSnapshot = services.Snapshot();
         var status = new SystemStatusDto
