@@ -22,7 +22,7 @@ Inventory `state` uses `notInstalled`, `noData`, `offline`, `fault`, and `ok`. I
 
 ## SignalR `/hubs/live`
 
-Each payload is the same JSON object as the REST DTO named here. Later events `LatchesUpdated`, `RestartRecorded`, and `TimeUpdated` are additions; they do not replace the six original names. The server sends a keep-alive every 15 seconds, waits 60 seconds before dropping a quiet client, and allows 30 seconds for the handshake. Set the client server timeout to at least 60 seconds so a brief LAN or GC pause does not reconnect with `Server timeout (30000.00ms)`. `ReadingsReceived` is emitted for every stored poll, including a repeated value, including across local midnight.
+Each payload is the same JSON object as the REST DTO named here. Later events `LatchesUpdated`, `RestartRecorded`, and `TimeUpdated` are additions; they do not replace the six original names. The server sends a keep-alive every 15 seconds, waits 60 seconds before dropping a quiet client, and allows 30 seconds for the handshake. Set the client server timeout to at least 60 seconds so a brief LAN or GC pause does not reconnect with `Server timeout (30000.00ms)`. `ReadingsReceived` is emitted only when a polled or pushed reading changes value or error state. On first load, reconnect, and `ReadingsReceived`, the kiosk calls both `GET /api/dashboard` and `GET /api/readings/current`. Both routes return the latest in-memory live reading, including samples that have not yet been written to SQLite.
 
 | Event | Payload |
 | --- | --- |

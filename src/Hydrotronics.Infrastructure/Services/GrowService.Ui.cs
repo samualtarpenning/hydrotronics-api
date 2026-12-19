@@ -319,6 +319,9 @@ public sealed partial class GrowService
             .Where(item => item.RecordedAt >= startUtc && item.RecordedAt <= now && item.Quality != ReadingQuality.SensorFault)
             .Select(item => new { item.Metric, item.RecordedAt })
             .ToListAsync(cancellationToken);
+        readings.AddRange(_liveReadings.SamplesSince(startUtc)
+            .Where(item => item.RecordedAt <= now && item.Quality != ReadingQuality.SensorFault)
+            .Select(item => new { item.Metric, item.RecordedAt }));
         var spans = await db.AlertSeveritySpans.AsNoTracking()
             .Where(span => span.ParameterKey != null && (span.Severity == AlertSeverity.Warning || span.Severity == AlertSeverity.Critical) && span.StartedAt <= now && (span.EndedAt == null || span.EndedAt > startUtc))
             .Select(span => new { span.AlertId, span.ParameterKey, span.Severity, span.StartedAt, span.EndedAt })
@@ -498,7 +501,25 @@ public sealed partial class GrowService
         var local = TimeZoneInfo.ConvertTime(now, zone);
         var dayStart = LocalUtc(local.Date, zone);
         var samples = await today.Where(reading => reading.RecordedAt >= dayStart && reading.RecordedAt < dayStart.AddDays(1)).Select(reading => reading.Value).ToListAsync(cancellationToken);
-        summary.Now = await latest.OrderByDescending(reading => reading.RecordedAt).Select(reading => (double?)reading.Value).FirstOrDefaultAsync(cancellationToken);
+        var liveToday = _liveReadings.SamplesSince(dayStart)
+            .Where(reading => reading.Metric == metric && reading.Quality != ReadingQuality.SensorFault && reading.RecordedAt <= now && reading.RecordedAt < dayStart.AddDays(1) && (deviceId is null || reading.DeviceId == deviceId))
+            .Select(reading => reading.Value);
+        samples.AddRange(liveToday);
+        var storedNow = await latest.OrderByDescending(reading => reading.RecordedAt).Select(reading => new { reading.Value, reading.RecordedAt, reading.DeviceId }).FirstOrDefaultAsync(cancellationToken);
+        var liveNow = _liveReadings.LatestMetric(metric);
+        if (liveNow is not null && liveNow.Quality == ReadingQuality.SensorFault)
+        {
+            liveNow = null;
+        }
+
+        if (deviceId is Guid liveDevice && liveNow is not null && liveNow.DeviceId != liveDevice)
+        {
+            liveNow = null;
+        }
+
+        summary.Now = liveNow is not null && (storedNow is null || liveNow.RecordedAt >= storedNow.RecordedAt)
+            ? liveNow.Value
+            : storedNow?.Value;
         summary.TodayMin = samples.Count == 0 ? null : samples.Min();
         summary.TodayMax = samples.Count == 0 ? null : samples.Max();
         summary.TotalHours = (dto.To - dto.From).TotalHours;

@@ -5,6 +5,7 @@ using Hydrotronics.Infrastructure.Seed;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Hydrotronics.Tests;
 
@@ -158,9 +159,16 @@ public class ApiSmokeTests : IClassFixture<ApiFactory>
         denied.Headers.Add("X-Device-Key", "nope");
         Assert.Equal(HttpStatusCode.Unauthorized, (await _client.SendAsync(denied)).StatusCode);
 
-        var history = await _client.GetFromJsonAsync<HistoryPayload>("/api/history?metric=temperature&bucket=raw");
-        Assert.NotNull(history);
-        Assert.Contains(history!.Points, point => point.Value == 22);
+        var current = await _client.GetFromJsonAsync<List<CurrentPayload>>("/api/readings/current");
+        Assert.NotNull(current);
+        Assert.Contains(current!, reading => reading.Metric == "temperature" && reading.Value == 22);
+        var dashboard = await _client.GetFromJsonAsync<DashboardReadingsPayload>("/api/dashboard");
+        Assert.Contains(dashboard!.Readings, reading => reading.Metric == "temperature" && reading.Value == 22);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Hydrotronics.Infrastructure.Persistence.HydrotronicsDbContext>();
+            Assert.Equal(0, await db.Readings.CountAsync(item => item.Metric == Hydrotronics.Domain.SensorMetric.Temperature && item.Value == 22));
+        }
     }
 
     [Fact]
@@ -229,6 +237,17 @@ public class ApiSmokeTests : IClassFixture<ApiFactory>
     private sealed class PointPayload
     {
         public double? Value { get; set; }
+    }
+
+    private sealed class CurrentPayload
+    {
+        public string Metric { get; set; } = "";
+        public double? Value { get; set; }
+    }
+
+    private sealed class DashboardReadingsPayload
+    {
+        public List<CurrentPayload> Readings { get; set; } = [];
     }
 
     private sealed class TimerPayload

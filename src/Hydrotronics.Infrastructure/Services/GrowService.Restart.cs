@@ -80,8 +80,20 @@ public sealed partial class GrowService
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        await HydrateLiveReadingsAsync(now, cancellationToken);
+        cadence.LastReadingPersistUtc ??= now;
         logger.LogInformation("Server restart recorded as {Reason}. Snapshot {SnapshotSeq}. Time trusted: {TimeTrusted}.", reason, runtime.SnapshotSeq, trusted);
         await _live.RestartAsync(MapRestart(restart), cancellationToken);
+    }
+
+    private async Task HydrateLiveReadingsAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var since = now.AddHours(-48);
+        var recent = await db.Readings.AsNoTracking()
+            .Where(reading => reading.RecordedAt >= since)
+            .OrderBy(reading => reading.RecordedAt)
+            .ToListAsync(cancellationToken);
+        _liveReadings.Hydrate(recent);
     }
 
     public async Task<UiSnapshotDto> SnapshotAsync(CancellationToken cancellationToken)

@@ -116,6 +116,10 @@ public class PollBroadcastTests
         Assert.Equal(3, notifier.DeliveredReadings.Count);
         Assert.Equal(high, notifier.DeliveredReadings[1].Single(item => item.Metric == "temperature").Value!.Value, 3);
         Assert.Equal("valid", notifier.DeliveredReadings[1].Single(item => item.Metric == "temperature").Quality);
+        await using (var check = factory.Services.CreateAsyncScope())
+        {
+            Assert.Equal(0, await check.ServiceProvider.GetRequiredService<HydrotronicsDbContext>().Readings.CountAsync());
+        }
 
         await Poll(grow, clock, gateway, [new WireReading("temperature", 40, "C", null), new WireReading("humidity", 56, "%", null)], TimeSpan.FromSeconds(15));
         var spiked = Tile(await Dashboard(client), "temperature");
@@ -151,7 +155,7 @@ public class PollBroadcastTests
     }
 
     [Fact]
-    public async Task ReadingsKeepBroadcastingAcrossMidnightAfterATransientFailure()
+    public async Task UnchangedReadingsDoNotRebroadcastAcrossMidnightAfterATransientFailure()
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");
         var evening = LocalUtc(zone, new DateTime(2026, 12, 18, 23, 59, 0));
@@ -174,12 +178,12 @@ public class PollBroadcastTests
         clock.UtcNow = morning;
         var second = await Record.ExceptionAsync(() => Poll(grow, clock, gateway, same, TimeSpan.Zero));
         Assert.Null(second);
-        Assert.Equal(2, notifier.ReadingAttempts);
-        var delivered = Assert.Single(notifier.DeliveredReadings);
-        var temperature = delivered.Single(item => item.Metric == "temperature");
-        Assert.Equal(GetDataAdapter.FahrenheitToCelsius(74.6), temperature.Value!.Value, 3);
-        Assert.Equal("valid", temperature.Quality);
-        Assert.Equal(temperature.Value, notifier.DeliveredReadings[0].Single(item => item.Metric == "temperature").Value);
+        Assert.Equal(1, notifier.ReadingAttempts);
+        Assert.Empty(notifier.DeliveredReadings);
+
+        var current = await Current(client, "temperature");
+        Assert.Equal(GetDataAdapter.FahrenheitToCelsius(74.6), current.Value!.Value, 3);
+        Assert.Equal("valid", current.Quality);
 
         var dashboard = await Dashboard(client);
         var days = Tile(dashboard, "temperature").Days;
@@ -265,16 +269,23 @@ internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
 internal sealed class ScriptedGateway : IDeviceGateway
 {
     public Queue<IReadOnlyList<WireReading>> Scripts { get; } = new();
+    public int Polls { get; private set; }
+    private IReadOnlyList<WireReading> _last = [];
 
     public Task<DevicePollResult> PollAsync(DeviceEndpoint endpoint, CancellationToken cancellationToken)
     {
+        Polls++;
         if (endpoint.Role != DeviceRole.SensorNode)
         {
             return Task.FromResult(new DevicePollResult(true, "fw", null, 1, -40, "10.0.0.2", [], [], null));
         }
 
-        var readings = Scripts.Count == 0 ? [] : Scripts.Dequeue();
-        return Task.FromResult(new DevicePollResult(true, "fw", null, 1, -40, "10.0.0.1", readings, [], null));
+        if (Scripts.Count > 0)
+        {
+            _last = Scripts.Dequeue();
+        }
+
+        return Task.FromResult(new DevicePollResult(true, "fw", null, 1, -40, "10.0.0.1", _last, [], null));
     }
 
     public Task<RelayCommandResult> SetRelayAsync(DeviceEndpoint endpoint, int relay, bool on, int? durationSeconds, CancellationToken cancellationToken)
@@ -317,7 +328,7 @@ internal sealed class FlakyNotifier : ILiveNotifier
     public Task RestartAsync(RestartEventDto restart, CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
-internal sealed class PollFactory : ApiFactory
+internal class PollFactory : ApiFactory
 {
     private readonly ManualTimeProvider _clock;
     private readonly ScriptedGateway _gateway;

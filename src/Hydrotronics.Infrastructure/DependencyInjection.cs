@@ -39,6 +39,7 @@ public static class DependencyInjection
         services.AddSingleton(new DiscoveryInbox(hydro.DiscoveryEnabled));
         services.AddSingleton<GrowSync>();
         services.AddSingleton<LoopCadence>();
+        services.AddSingleton<LiveReadingStore>();
         services.AddSingleton<HostMetricsState>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ProcessBoot>();

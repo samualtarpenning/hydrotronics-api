@@ -34,7 +34,7 @@ VPD is `0.6108 * exp(17.27 * T / (T + 237.3)) * (1 - RH / 100)` and is computed 
 
 ## Background work
 
-One loop polls, marks heartbeats older than 45 s offline, evaluates faults and alarms, runs control, and aggregates. A device that has never been seen stays `unknown` until the timeout, and unknown is not "offline" on the status screen. Aggregation rebuilds about 48 hours of hourly buckets every 5 minutes and drops raw samples older than 14 days. The five service names on the status screen are `polling`, `aggregation`, `scheduler`, `automation`, and `timers`.
+One loop polls, marks heartbeats older than 45 s offline, evaluates faults and alarms, runs control, persists live readings to SQLite once an hour, and aggregates. Polls and `POST /api/devices/{id}/readings` update the in-memory live store immediately. `GET /api/dashboard` and `GET /api/readings/current` read that store. `ReadingsReceived` is sent only when a value or error state changes. A device that has never been seen stays `unknown` until the timeout, and unknown is not "offline" on the status screen. Aggregation rebuilds about 48 hours of hourly buckets every 5 minutes and drops raw samples older than 14 days. The five service names on the status screen are `polling`, `aggregation`, `scheduler`, `automation`, and `timers`.
 
 Host metrics are a second loop. See [raspberry-pi.md](raspberry-pi.md). `HostMetrics:Source` is `Flask` by default, with `Native` (this machine's `/proc`) and `Push` (`POST /api/system/host-metrics`) as alternatives.
 
