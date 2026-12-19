@@ -2,7 +2,7 @@
 
 JSON is camelCase. Timestamps are UTC ISO-8601. Enums are camelCase strings in the response body.
 
-The browser UI is not part of this service. Send `X-Api-Key` on `/api/*` except the two device push routes, which use `X-Device-Key`. `/health` and `/swagger` are anonymous. SignalR at `/hubs/live` accepts the API key in the `X-Api-Key` header or in the `access_token` or `apiKey` query string.
+The browser UI is not part of this service. Send `X-Api-Key` on `/api/*` except the two device push routes, which use `X-Device-Key`. `/health` and `/swagger` are anonymous. Swagger UI Authorize accepts both headers and applies `X-Device-Key` to `POST /api/devices/{id}/heartbeat` and `POST /api/devices/{id}/readings`. SignalR at `/hubs/live` accepts the API key in the `X-Api-Key` header or in the `access_token` or `apiKey` query string.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
