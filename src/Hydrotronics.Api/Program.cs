@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Hydrotronics.Api.Auth;
 using Hydrotronics.Api.Realtime;
 using Microsoft.AspNetCore.SignalR;
+using Hydrotronics.Application.Contracts;
 using Hydrotronics.Application.Exceptions;
 using Hydrotronics.Application.Notifications;
 using Hydrotronics.Infrastructure;
@@ -31,17 +32,21 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo { Title = "Hydrotronics", Version = "v1" });
-    options.AddSecurityDefinition("ApiKey", new OpenApiSecurityScheme
+    options.AddSecurityDefinition(ApiKeySecurityOperationFilter.ApiKeyScheme, new OpenApiSecurityScheme
     {
-        Name = "X-Api-Key",
+        Name = ApiText.FrontendKeyHeader,
         Type = SecuritySchemeType.ApiKey,
         In = ParameterLocation.Header,
-        Description = "Frontend API key"
+        Description = "Frontend API key for /api routes other than device heartbeat and readings"
     });
-    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    options.AddSecurityDefinition(ApiKeySecurityOperationFilter.DeviceKeyScheme, new OpenApiSecurityScheme
     {
-        [new OpenApiSecuritySchemeReference("ApiKey", document)] = []
+        Name = ApiText.DeviceKeyHeader,
+        Type = SecuritySchemeType.ApiKey,
+        In = ParameterLocation.Header,
+        Description = "Device key for POST /api/devices/{id}/heartbeat and POST /api/devices/{id}/readings"
     });
+    options.OperationFilter<ApiKeySecurityOperationFilter>();
 });
 
 var app = builder.Build();

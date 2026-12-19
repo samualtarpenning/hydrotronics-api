@@ -9,7 +9,7 @@ dotnet test Hydrotronics.slnx
 dotnet run --project src/Hydrotronics.Api --urls http://127.0.0.1:5080
 ```
 
-Swagger is at `http://127.0.0.1:5080/swagger`. The development key is `dev-frontend-key` in the `X-Api-Key` header.
+Swagger is at `http://127.0.0.1:5080/swagger`. Use Authorize to send `X-Api-Key` (`dev-frontend-key`) on frontend routes, and `X-Device-Key` (`sim-sensor-key` on the seeded sensor) on `POST /api/devices/{id}/heartbeat` and `POST /api/devices/{id}/readings`.
 
 | Document | What it covers |
 | --- | --- |
