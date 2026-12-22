@@ -15,7 +15,7 @@ partial class HydrotronicsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218170957_SystemTime";
+    public override string LastMigrationId => "20261222205112_CameraStills";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -444,6 +444,64 @@ partial class HydrotronicsDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Status");
 
                 b.ToTable("CalibrationSessions");
+            });
+
+        modelBuilder.Entity("Hydrotronics.Domain.CameraStill", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime>("CapturedAtUtc")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ContentType")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("Height")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double?>("HumidityPct")
+                    .HasColumnType("REAL");
+
+                b.Property<string>("Notes")
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
+
+                b.Property<double?>("Ph")
+                    .HasColumnType("REAL");
+
+                b.Property<string>("RelativePath")
+                    .IsRequired()
+                    .HasMaxLength(260)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("SizeBytes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Slot")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("TEXT");
+
+                b.Property<double?>("TempC")
+                    .HasColumnType("REAL");
+
+                b.Property<double?>("VpdKpa")
+                    .HasColumnType("REAL");
+
+                b.Property<int?>("Width")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CapturedAtUtc");
+
+                b.HasIndex("Slot", "CapturedAtUtc");
+
+                b.ToTable("CameraStills");
             });
 
         modelBuilder.Entity("Hydrotronics.Domain.CycleTimer", b =>

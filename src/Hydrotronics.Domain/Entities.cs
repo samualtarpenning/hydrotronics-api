@@ -421,3 +421,20 @@ public sealed class StateRevision
     public long Revision { get; set; }
     public DateTimeOffset UpdatedUtc { get; set; }
 }
+
+public sealed class CameraStill
+{
+    public long Id { get; set; }
+    public DateTimeOffset CapturedAtUtc { get; set; }
+    public string Slot { get; set; } = "manual";
+    public string RelativePath { get; set; } = "";
+    public string ContentType { get; set; } = "image/jpeg";
+    public long SizeBytes { get; set; }
+    public int? Width { get; set; }
+    public int? Height { get; set; }
+    public double? TempC { get; set; }
+    public double? HumidityPct { get; set; }
+    public double? VpdKpa { get; set; }
+    public double? Ph { get; set; }
+    public string? Notes { get; set; }
+}

@@ -53,6 +53,7 @@ public class ApiFactory : WebApplicationFactory<Program>
 {
     protected virtual string TimeTrust => "trusted";
     private readonly string _database = Path.Combine(Path.GetTempPath(), $"hydro-api-{Guid.NewGuid():N}.db");
+    private readonly string _stills = Path.Combine(Path.GetTempPath(), $"hydro-stills-{Guid.NewGuid():N}");
 
     public ApiFactory()
     {
@@ -63,6 +64,8 @@ public class ApiFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("HostMetrics__Source", "Push");
         Environment.SetEnvironmentVariable("Auth__ApiKey", "test-key");
         Environment.SetEnvironmentVariable("Hydrotronics__TimeHelperPath", TestClock.AbsentHelperPath);
+        Environment.SetEnvironmentVariable("Camera__Enabled", "false");
+        Environment.SetEnvironmentVariable("Camera__StillsDirectory", _stills);
     }
 
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
@@ -77,7 +80,9 @@ public class ApiFactory : WebApplicationFactory<Program>
             ["HostMetrics:Source"] = "Push",
             ["Auth:ApiKey"] = "test-key",
             ["Hydrotronics:TimeTrust"] = TimeTrust,
-            ["Hydrotronics:TimeHelperPath"] = TestClock.AbsentHelperPath
+            ["Hydrotronics:TimeHelperPath"] = TestClock.AbsentHelperPath,
+            ["Camera:Enabled"] = "false",
+            ["Camera:StillsDirectory"] = _stills
         }));
     }
 
@@ -91,6 +96,11 @@ public class ApiFactory : WebApplicationFactory<Program>
             {
                 File.Delete(candidate);
             }
+        }
+
+        if (Directory.Exists(_stills))
+        {
+            Directory.Delete(_stills, recursive: true);
         }
     }
 }

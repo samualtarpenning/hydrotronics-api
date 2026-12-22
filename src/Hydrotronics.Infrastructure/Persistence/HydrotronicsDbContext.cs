@@ -33,6 +33,7 @@ public sealed class HydrotronicsDbContext(DbContextOptions<HydrotronicsDbContext
     public DbSet<DoseRecord> Doses => Set<DoseRecord>();
     public DbSet<DosingState> DosingStates => Set<DosingState>();
     public DbSet<StateRevision> StateRevisions => Set<StateRevision>();
+    public DbSet<CameraStill> CameraStills => Set<CameraStill>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -287,6 +288,17 @@ public sealed class HydrotronicsDbContext(DbContextOptions<HydrotronicsDbContext
         {
             entity.HasKey(x => x.Scope);
             entity.Property(x => x.Scope).HasMaxLength(80);
+        });
+
+        modelBuilder.Entity<CameraStill>(entity =>
+        {
+            entity.ToTable("CameraStills");
+            entity.Property(x => x.Slot).HasMaxLength(16);
+            entity.Property(x => x.RelativePath).HasMaxLength(260);
+            entity.Property(x => x.ContentType).HasMaxLength(64);
+            entity.Property(x => x.Notes).HasMaxLength(2000);
+            entity.HasIndex(x => x.CapturedAtUtc);
+            entity.HasIndex(x => new { x.Slot, x.CapturedAtUtc });
         });
     }
 }

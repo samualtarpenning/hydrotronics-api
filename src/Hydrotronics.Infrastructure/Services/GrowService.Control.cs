@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Hydrotronics.Application.Aggregation;
+using Hydrotronics.Application.AirQuality;
 using Hydrotronics.Application.Alerts;
 using Hydrotronics.Application.Contracts;
 using Hydrotronics.Application.Dashboard;
@@ -107,6 +108,7 @@ public sealed partial class GrowService
     {
         var devices = await db.Devices.Include(device => device.Sensors).Include(device => device.Actuators).ToListAsync(cancellationToken);
         var changed = new List<SensorReading>();
+        var drifted = new List<Actuator>();
         foreach (var device in devices)
         {
             var result = await gateway.PollAsync(new DeviceEndpoint(device.Id, device.Role, device.Host, device.DeviceKey), cancellationToken);
@@ -119,19 +121,7 @@ public sealed partial class GrowService
             ApplyPresence(device, result.Firmware, result.Mac, result.UptimeSeconds, result.Rssi, result.Ip, now);
             await ClearAlertAsync($"device:{device.Id}:offline", now, cancellationToken);
             changed.AddRange((await IngestAsync(device, result.Readings, ReadingSource.Poll, now, cancellationToken)).Changed);
-            foreach (var relay in result.Relays)
-            {
-                var actuator = device.Actuators.FirstOrDefault(item => item.RelayIndex == relay.N);
-                if (actuator is null || actuator.IsOn == relay.On)
-                {
-                    continue;
-                }
-
-                db.ActuatorEvents.Add(new ActuatorEvent { ActuatorId = actuator.Id, IsOn = relay.On, Source = CommandSource.None, At = now });
-                actuator.IsOn = relay.On;
-                actuator.StateChangedAt = now;
-                actuator.TurnedOnAt = relay.On ? actuator.TurnedOnAt ?? now : null;
-            }
+            drifted.AddRange(await ApplyReportedRelaysAsync(device, result.Relays, now, cancellationToken));
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -142,6 +132,61 @@ public sealed partial class GrowService
         {
             await _live.ReadingsAsync(changed.Select(MapReading).ToList(), cancellationToken);
         }
+
+        foreach (var actuator in drifted)
+        {
+            await _live.ActuatorAsync(await MapLiveActuatorAsync(actuator, now, null, cancellationToken), cancellationToken);
+        }
+    }
+
+    private async Task<List<Actuator>> ApplyReportedRelaysAsync(Device device, IReadOnlyList<RelayWire> relays, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var changed = new List<Actuator>();
+        foreach (var relay in relays)
+        {
+            var actuator = device.Actuators.FirstOrDefault(item => item.RelayIndex == relay.Index);
+            if (actuator is null)
+            {
+                continue;
+            }
+
+            if (actuator.IsOn != relay.On)
+            {
+                db.ActuatorEvents.Add(new ActuatorEvent { ActuatorId = actuator.Id, IsOn = relay.On, Source = CommandSource.None, At = now });
+                actuator.IsOn = relay.On;
+                actuator.StateChangedAt = now;
+                actuator.TurnedOnAt = relay.On ? actuator.TurnedOnAt ?? now : null;
+                if (!string.IsNullOrWhiteSpace(relay.Reason))
+                {
+                    actuator.LastCommandReason = relay.Reason;
+                }
+
+                changed.Add(actuator);
+            }
+
+            var mismatchKey = $"actuator:{actuator.Id}:gpio-mismatch";
+            if (relay.Mismatch == true)
+            {
+                await RaiseAlertAsync(
+                    mismatchKey,
+                    AlertSeverity.Warning,
+                    AlertCategory.Actuator,
+                    $"{actuator.Name} GPIO readback does not match the commanded state.",
+                    relay.On ? 1 : 0,
+                    null,
+                    device.Id,
+                    now,
+                    cancellationToken,
+                    $"{actuator.Name} GPIO mismatch",
+                    "The relay board reported that the pin readback disagrees with the commanded state.");
+            }
+            else if (relay.Mismatch == false)
+            {
+                await ClearAlertAsync(mismatchKey, now, cancellationToken);
+            }
+        }
+
+        return changed;
     }
 
     private async Task MarkOfflineAsync(DateTimeOffset now, CancellationToken cancellationToken)
@@ -234,7 +279,14 @@ public sealed partial class GrowService
                 Quality = quality
             };
             stored.Add(row);
-            if (_liveReadings.Record(row))
+            var recorded = _liveReadings.Record(row);
+            var advisoryChanged = false;
+            if (metric == SensorMetric.AirQuality && quality == ReadingQuality.Valid && sensor is not null)
+            {
+                advisoryChanged = _airQuality.Record(sensor.Id, now, reading.Value.Value);
+            }
+
+            if (recorded || advisoryChanged)
             {
                 changed.Add(row);
             }
@@ -605,6 +657,10 @@ public sealed partial class GrowService
                     actuator.LastCommandSource = source;
                     actuator.LastCommandReason = reason;
                     await ClearAlertAsync($"actuator:{actuator.Id}:command", now, cancellationToken);
+                    if (result.Relays is { Count: > 0 })
+                    {
+                        await ApplyReportedRelaysAsync(device, result.Relays, now, cancellationToken);
+                    }
                 }
                 else
                 {
@@ -1319,16 +1375,29 @@ public sealed partial class GrowService
         }
     }
 
-    private static ReadingDto MapReading(SensorReading reading) => new()
+    private ReadingDto MapReading(SensorReading reading)
     {
-        DeviceId = reading.DeviceId,
-        Metric = SensorMetricParser.Canonical(reading.Metric),
-        Value = reading.Value,
-        Unit = reading.Unit,
-        RecordedAt = reading.RecordedAt,
-        Quality = reading.Quality == ReadingQuality.SensorFault ? "sensorFault" : "valid",
-        Derived = reading.Quality == ReadingQuality.Derived || reading.Source == ReadingSource.Derived
-    };
+        var dto = new ReadingDto
+        {
+            DeviceId = reading.DeviceId,
+            Metric = SensorMetricParser.Canonical(reading.Metric),
+            Value = reading.Value,
+            Unit = reading.Unit,
+            RecordedAt = reading.RecordedAt,
+            Quality = reading.Quality == ReadingQuality.SensorFault ? "sensorFault" : "valid",
+            Derived = reading.Quality == ReadingQuality.Derived || reading.Source == ReadingSource.Derived
+        };
+        if (reading.Metric == SensorMetric.AirQuality && reading.SensorId is Guid sensorId && reading.Quality != ReadingQuality.SensorFault)
+        {
+            var advisory = _airQuality.Snapshot(sensorId, time.GetUtcNow());
+            dto.SmoothedValue = advisory.SmoothedValue;
+            dto.Baseline24h = advisory.Baseline24h;
+            dto.PercentOfBaseline = advisory.PercentOfBaseline;
+            dto.AdvisoryState = advisory.AdvisoryState;
+        }
+
+        return dto;
+    }
 
     private async Task<ActuatorDto> MapLiveActuatorAsync(Actuator actuator, DateTimeOffset now, string? heldReason, CancellationToken cancellationToken)
     {

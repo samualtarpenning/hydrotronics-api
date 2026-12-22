@@ -269,15 +269,22 @@ internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
 internal sealed class ScriptedGateway : IDeviceGateway
 {
     public Queue<IReadOnlyList<WireReading>> Scripts { get; } = new();
+    public Queue<IReadOnlyList<RelayWire>> RelayScripts { get; } = new();
     public int Polls { get; private set; }
     private IReadOnlyList<WireReading> _last = [];
+    private IReadOnlyList<RelayWire> _lastRelays = [];
 
     public Task<DevicePollResult> PollAsync(DeviceEndpoint endpoint, CancellationToken cancellationToken)
     {
         Polls++;
         if (endpoint.Role != DeviceRole.SensorNode)
         {
-            return Task.FromResult(new DevicePollResult(true, "fw", null, 1, -40, "10.0.0.2", [], [], null));
+            if (RelayScripts.Count > 0)
+            {
+                _lastRelays = RelayScripts.Dequeue();
+            }
+
+            return Task.FromResult(new DevicePollResult(true, "fw", null, 1, -40, "10.0.0.2", [], _lastRelays, null));
         }
 
         if (Scripts.Count > 0)
@@ -299,6 +306,9 @@ internal sealed class FlakyNotifier : ILiveNotifier
     public int ReadingAttempts { get; private set; }
     public List<IReadOnlyList<ReadingDto>> DeliveredReadings { get; } = [];
     public List<int> TimerBatches { get; } = [];
+    public List<ActuatorDto> DeliveredActuators { get; } = [];
+    public List<AlertDto> DeliveredAlerts { get; } = [];
+    public List<CameraStillDto> DeliveredStills { get; } = [];
 
     public Task ReadingsAsync(IReadOnlyList<ReadingDto> readings, CancellationToken cancellationToken)
     {
@@ -319,13 +329,28 @@ internal sealed class FlakyNotifier : ILiveNotifier
         return Task.CompletedTask;
     }
 
-    public Task ActuatorAsync(ActuatorDto actuator, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task ActuatorAsync(ActuatorDto actuator, CancellationToken cancellationToken)
+    {
+        DeliveredActuators.Add(actuator);
+        return Task.CompletedTask;
+    }
+
     public Task DeviceAsync(DeviceDto device, CancellationToken cancellationToken) => Task.CompletedTask;
-    public Task AlertAsync(AlertDto alert, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task AlertAsync(AlertDto alert, CancellationToken cancellationToken)
+    {
+        DeliveredAlerts.Add(alert);
+        return Task.CompletedTask;
+    }
+
     public Task SystemStatusAsync(SystemStatusDto status, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task TimeAsync(SystemTimeDto time, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task LatchesAsync(IReadOnlyList<SafetyLatchDto> latches, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task RestartAsync(RestartEventDto restart, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task CameraStillAsync(CameraStillDto still, CancellationToken cancellationToken)
+    {
+        DeliveredStills.Add(still);
+        return Task.CompletedTask;
+    }
 }
 
 internal class PollFactory : ApiFactory

@@ -9,6 +9,10 @@ public sealed class ReadingDto
     public DateTimeOffset? RecordedAt { get; set; }
     public string Quality { get; set; } = "valid";
     public bool Derived { get; set; }
+    public double? SmoothedValue { get; set; }
+    public double? Baseline24h { get; set; }
+    public double? PercentOfBaseline { get; set; }
+    public string? AdvisoryState { get; set; }
 }
 
 public sealed class DeviceDto
@@ -715,6 +719,38 @@ public sealed class DosingStateDto
     public bool CalibrationPaused { get; set; }
     public string? CalibrationPauseReason { get; set; }
     public DateTimeOffset? CalibrationPausedUtc { get; set; }
+}
+
+public sealed class CameraConfigDto
+{
+    public bool Enabled { get; set; }
+    public string? LocalStreamUrl { get; set; }
+    public string ProxyStreamUrl { get; set; } = "/api/camera/stream";
+    public List<string> CaptureLocalTimes { get; set; } = [];
+    public DateTimeOffset? LastCapturedAtUtc { get; set; }
+    public int TotalStills { get; set; }
+}
+
+public sealed class CameraStillDto
+{
+    public long Id { get; set; }
+    public DateTimeOffset CapturedAtUtc { get; set; }
+    public string Slot { get; set; } = "";
+    public string ImageUrl { get; set; } = "";
+    public string ContentType { get; set; } = "image/jpeg";
+    public long SizeBytes { get; set; }
+    public int? Width { get; set; }
+    public int? Height { get; set; }
+    public double? TempC { get; set; }
+    public double? HumidityPct { get; set; }
+    public double? VpdKpa { get; set; }
+    public double? Ph { get; set; }
+    public string? Notes { get; set; }
+}
+
+public sealed class CameraUnavailableDto
+{
+    public string Message { get; set; } = "";
 }
 
 public static class ApiText
