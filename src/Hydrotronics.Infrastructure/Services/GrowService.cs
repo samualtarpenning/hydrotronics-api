@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Hydrotronics.Application.AirQuality;
 using Hydrotronics.Application.Alerts;
 using Hydrotronics.Application.Dashboard;
 using Hydrotronics.Application.Contracts;
@@ -40,11 +41,13 @@ public sealed partial class GrowService(
     IClockTrust clocks,
     ProcessBoot process,
     ISystemTimeService systemTime,
+    AirQualitySmoothingService airQuality,
     ILogger<GrowService> logger)
 {
     private readonly ILiveNotifier _live = new GuardingLiveNotifier(live, logger);
     private readonly HydrotronicsOptions _options = options.Value;
     private readonly LiveReadingStore _liveReadings = liveReadings;
+    private readonly AirQualitySmoothingService _airQuality = airQuality;
 
     public async Task<DashboardDto> DashboardAsync(CancellationToken cancellationToken)
     {
@@ -235,10 +238,23 @@ public sealed partial class GrowService(
     {
         using var _ = await gate.LockAsync(cancellationToken);
         var device = await FindDeviceAsync(id, cancellationToken);
-        ApplyPresence(device, payload.Firmware, payload.Mac, payload.UptimeSec, payload.Rssi, payload.Ip, time.GetUtcNow());
-        await ClearAlertAsync($"device:{device.Id}:offline", time.GetUtcNow(), cancellationToken);
+        var now = time.GetUtcNow();
+        ApplyPresence(device, payload.Firmware, payload.Mac, payload.UptimeSec, payload.Rssi, payload.Ip, now);
+        await ClearAlertAsync($"device:{device.Id}:offline", now, cancellationToken);
+        List<Actuator> drifted = [];
+        if (payload.Relays is { Count: > 0 })
+        {
+            await db.Entry(device).Collection(item => item.Actuators).LoadAsync(cancellationToken);
+            drifted = await ApplyReportedRelaysAsync(device, payload.Relays.Select(item => item.ToWire()).ToList(), now, cancellationToken);
+        }
+
         await db.SaveChangesAsync(cancellationToken);
         await _live.DeviceAsync(MapDevice(device), cancellationToken);
+        foreach (var actuator in drifted)
+        {
+            await _live.ActuatorAsync(await MapLiveActuatorAsync(actuator, now, null, cancellationToken), cancellationToken);
+        }
+
         return await HealthAsync(id, cancellationToken);
     }
 

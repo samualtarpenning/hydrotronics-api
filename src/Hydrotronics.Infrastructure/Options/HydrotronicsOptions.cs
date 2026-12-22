@@ -94,4 +94,25 @@ public sealed class TimeSyncOptions
     public int ClockJumpSeconds { get; set; } = 120;
 }
 
+public sealed class CameraOptions
+{
+    public const string Section = "Camera";
+    public const string DefaultStillsDirectory = "/var/lib/hydrotronics/camera/stills";
+
+    public bool Enabled { get; set; }
+    public string? LocalStreamUrl { get; set; }
+    public string? UpstreamStreamUrl { get; set; }
+    public string? SnapshotUrl { get; set; }
+    public string? Username { get; set; }
+    public string? Password { get; set; }
+    public string StillsDirectory { get; set; } = DefaultStillsDirectory;
+    public string[] CaptureLocalTimes { get; set; } = ["08:00", "18:00"];
+    public string TimeZoneId { get; set; } = "America/Chicago";
+    public int RetentionDays { get; set; } = 365;
+
+    public bool HasCredentials => !string.IsNullOrWhiteSpace(Username);
+    public bool StreamConfigured => Enabled && !string.IsNullOrWhiteSpace(UpstreamStreamUrl);
+    public bool SnapshotConfigured => Enabled && !string.IsNullOrWhiteSpace(SnapshotUrl);
+}
+
 public sealed record DataPaths(string DatabasePath);

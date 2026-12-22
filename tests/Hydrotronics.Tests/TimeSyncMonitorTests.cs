@@ -168,6 +168,7 @@ public class TimeSyncMonitorTests
         public Task SystemStatusAsync(SystemStatusDto status, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task LatchesAsync(IReadOnlyList<SafetyLatchDto> latches, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task RestartAsync(RestartEventDto restart, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task CameraStillAsync(CameraStillDto still, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class RecordingPublisher : ISystemStatusPublisher

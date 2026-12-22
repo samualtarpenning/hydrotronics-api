@@ -58,7 +58,8 @@ public sealed class SimulatedDeviceGateway : IDeviceGateway
             Advance();
             DateTimeOffset? offAt = on && durationSeconds is > 0 ? DateTimeOffset.UtcNow.AddSeconds(durationSeconds.Value) : null;
             _relays[relay] = new RelayMemory(on, offAt);
-            return Task.FromResult(new RelayCommandResult(true, on, null));
+            var relays = _relays.OrderBy(pair => pair.Key).Select(pair => new RelayWire(pair.Key, pair.Value.On)).ToList();
+            return Task.FromResult(new RelayCommandResult(true, on, null, relays));
         }
     }
 

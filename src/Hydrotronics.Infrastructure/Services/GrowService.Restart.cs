@@ -94,6 +94,10 @@ public sealed partial class GrowService
             .OrderBy(reading => reading.RecordedAt)
             .ToListAsync(cancellationToken);
         _liveReadings.Hydrate(recent);
+        var air = recent
+            .Where(reading => reading.Metric == SensorMetric.AirQuality && reading.Quality == ReadingQuality.Valid && reading.SensorId is not null)
+            .Select(reading => (reading.SensorId!.Value, reading.RecordedAt, reading.Value));
+        _airQuality.Hydrate(air, now);
     }
 
     public async Task<UiSnapshotDto> SnapshotAsync(CancellationToken cancellationToken)
