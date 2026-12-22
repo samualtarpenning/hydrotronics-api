@@ -15,4 +15,28 @@
     <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
   </ItemGroup>
 
+  <!--
+    Hydrotronics.Api references this web host as a library. Sdk.Web publishes
+    **/*.json from referenced projects, which collides with the API's own
+    appsettings files (NETSDK1152). Keep these files local to this project:
+    they still copy to the build output, and the target below ships them only
+    when this project itself is published.
+  -->
+  <ItemGroup>
+    <Content Update="appsettings.json">
+      <CopyToPublishDirectory>Never</CopyToPublishDirectory>
+    </Content>
+    <Content Update="appsettings.Development.json">
+      <CopyToPublishDirectory>Never</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
+  <Target Name="PublishTimersServiceAppSettings"
+          AfterTargets="CopyFilesToPublishDirectory"
+          Condition="'$(PublishDir)' != ''">
+    <Copy SourceFiles="appsettings.json;appsettings.Development.json"
+          DestinationFolder="$(PublishDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>
