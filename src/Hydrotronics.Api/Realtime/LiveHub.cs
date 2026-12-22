@@ -63,6 +63,9 @@ public sealed class SignalRLiveNotifier(IHubContext<LiveHub> hub, ILogger<Signal
     public Task RestartAsync(RestartEventDto restart, CancellationToken cancellationToken)
         => SendAsync("RestartRecorded", restart, cancellationToken);
 
+    public Task CameraStillAsync(CameraStillDto still, CancellationToken cancellationToken)
+        => SendAsync("CameraStillCaptured", still, cancellationToken);
+
     private async Task SendAsync(string name, object payload, CancellationToken cancellationToken)
     {
         try

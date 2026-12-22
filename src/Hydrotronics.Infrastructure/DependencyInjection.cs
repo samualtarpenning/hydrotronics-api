@@ -1,7 +1,9 @@
 using System.Net;
+using Hydrotronics.Application.AirQuality;
 using Hydrotronics.Application.Devices;
 using Hydrotronics.Application.Status;
 using Hydrotronics.Application.Time;
+using Hydrotronics.Infrastructure.Camera;
 using Hydrotronics.Infrastructure.Devices;
 using Hydrotronics.Infrastructure.Hosting;
 using Hydrotronics.Infrastructure.Options;
@@ -45,6 +47,15 @@ public static class DependencyInjection
         services.AddSingleton<ProcessBoot>();
         services.AddSingleton<IClockTrust, SystemClockTrust>();
         services.Configure<TimeSyncOptions>(configuration.GetSection(TimeSyncOptions.Section));
+        services.Configure<CameraOptions>(configuration.GetSection(CameraOptions.Section));
+        services.AddSingleton<AirQualitySmoothingService>();
+        services.AddSingleton<IFfmpegLocator, PathFfmpegLocator>();
+        services.AddScoped<ICameraFrameSource, CameraFrameSource>();
+        services.AddScoped<CameraCaptureService>();
+        services.AddHttpClient("camera-snapshot", client => client.Timeout = TimeSpan.FromSeconds(15))
+            .ConfigurePrimaryHttpMessageHandler(sp => CameraHttpHandler(sp));
+        services.AddHttpClient("camera-stream", client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(sp => CameraHttpHandler(sp));
         var timeHelper = configuration["Hydrotronics:TimeHelperPath"];
         if (string.IsNullOrWhiteSpace(timeHelper))
         {
@@ -95,7 +106,21 @@ public static class DependencyInjection
         services.AddHostedService<GrowLoopService>();
         services.AddHostedService<HostMetricsLoop>();
         services.AddHostedService<DiscoveryListener>();
+        services.AddHostedService<CameraCaptureWorker>();
         return services;
+    }
+
+    private static HttpClientHandler CameraHttpHandler(IServiceProvider services)
+    {
+        var camera = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<CameraOptions>>().Value;
+        var handler = new HttpClientHandler();
+        if (camera.HasCredentials)
+        {
+            handler.Credentials = new NetworkCredential(camera.Username, camera.Password);
+            handler.PreAuthenticate = false;
+        }
+
+        return handler;
     }
 
     private static bool IsDeviceTransportFailure(Outcome<HttpResponseMessage> outcome, ResilienceContext context)

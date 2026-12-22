@@ -25,7 +25,39 @@ public sealed record GetDataPayload(
 
 public sealed record RelayWire(
     [property: JsonPropertyName("n")] int N,
-    [property: JsonPropertyName("on")] bool On);
+    [property: JsonPropertyName("on")] bool On,
+    [property: JsonPropertyName("remainingSec")] int? RemainingSec = null,
+    [property: JsonPropertyName("reason")] string? Reason = null,
+    [property: JsonPropertyName("mismatch")] bool? Mismatch = null,
+    [property: JsonPropertyName("channel")] int? Channel = null)
+{
+    public int Index => Channel ?? N;
+}
+
+public sealed class HeartbeatRelayReport
+{
+    [JsonPropertyName("channel")]
+    public int? Channel { get; set; }
+
+    [JsonPropertyName("n")]
+    public int? N { get; set; }
+
+    [JsonPropertyName("on")]
+    public bool On { get; set; }
+
+    [JsonPropertyName("remainingSec")]
+    public int? RemainingSec { get; set; }
+
+    [JsonPropertyName("reason")]
+    public string? Reason { get; set; }
+
+    [JsonPropertyName("mismatch")]
+    public bool? Mismatch { get; set; }
+
+    public int Index => Channel ?? N ?? -1;
+
+    public RelayWire ToWire() => new(Index, On, RemainingSec, Reason, Mismatch, Channel);
+}
 
 public sealed record StatusPayload(
     [property: JsonPropertyName("firmware")] string? Firmware,
@@ -46,7 +78,8 @@ public sealed record HeartbeatPayload(
     [property: JsonPropertyName("uptimeSec")] long? UptimeSec,
     [property: JsonPropertyName("freeHeap")] long? FreeHeap,
     [property: JsonPropertyName("ip")] string? Ip,
-    [property: JsonPropertyName("rssi")] int? Rssi);
+    [property: JsonPropertyName("rssi")] int? Rssi,
+    [property: JsonPropertyName("relays")] List<HeartbeatRelayReport>? Relays = null);
 
 public sealed record DeviceEndpoint(Guid Id, Hydrotronics.Domain.DeviceRole Role, string Host, string DeviceKey);
 
@@ -64,7 +97,7 @@ public sealed record DevicePollResult(
     public static DevicePollResult Failed(string error) => new(false, null, null, null, null, null, [], [], error);
 }
 
-public sealed record RelayCommandResult(bool Success, bool On, string? Error);
+public sealed record RelayCommandResult(bool Success, bool On, string? Error, IReadOnlyList<RelayWire>? Relays = null);
 
 public interface IDeviceGateway
 {

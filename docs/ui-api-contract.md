@@ -35,8 +35,9 @@ Each payload is the same JSON object as the REST DTO named here. Later events `L
 | `LatchesUpdated` | `Latch[]` |
 | `RestartRecorded` | One restart-log row |
 | `TimeUpdated` | The `GET /api/system/time` body |
+| `CameraStillCaptured` | One camera still (`CameraStillDto`) |
 
-`Reading`: `deviceId` guid or null, `metric` string, `value` number or null, `unit` string, `recordedAt` timestamp or null, `quality` `valid` or `sensorFault`, `derived` bool.
+`Reading`: `deviceId` guid or null, `metric` string, `value` number or null, `unit` string, `recordedAt` timestamp or null, `quality` `valid` or `sensorFault`, `derived` bool. Air-quality readings may also include `smoothedValue`, `baseline24h`, `percentOfBaseline`, and `advisoryState`.
 
 `Device`: `id` guid, `name` string, `role` `sensor` or `relay` or `combined`, `nodeId` string or null, `host` string, `macAddress` string or null, `status` `unknown` or `online` or `offline`, `online` bool, `lastSeenAt` timestamp or null, `firmwareVersion` string or null, `reportedIp` string or null, `wifiSignalDbm` number or null, `uptimeSeconds` number or null, `capabilities` string array.
 

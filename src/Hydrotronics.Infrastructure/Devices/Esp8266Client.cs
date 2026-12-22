@@ -117,7 +117,9 @@ public sealed class Esp8266Client(HttpClient http) : IDeviceGateway
                 return new RelayCommandResult(false, on, $"Relay command returned {(int)response.StatusCode}.");
             }
 
-            return new RelayCommandResult(true, on, null);
+            var relays = await ReadRelaysAsync(response, cancellationToken);
+            var reported = relays.FirstOrDefault(item => item.Index == relay);
+            return new RelayCommandResult(true, reported?.On ?? on, null, relays);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
@@ -129,6 +131,72 @@ public sealed class Esp8266Client(HttpClient http) : IDeviceGateway
             return new RelayCommandResult(false, on, ex.Message);
         }
     }
+
+    internal static async Task<IReadOnlyList<RelayWire>> ReadRelaysAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var json = await response.Content.ReadAsStringAsync(cancellationToken);
+        return ParseRelays(json);
+    }
+
+    public static IReadOnlyList<RelayWire> ParseRelays(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Array)
+            {
+                return ReadRelayArray(root);
+            }
+
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("relays", out var relays) && relays.ValueKind == JsonValueKind.Array)
+            {
+                return ReadRelayArray(relays);
+            }
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+
+        return [];
+    }
+
+    private static List<RelayWire> ReadRelayArray(JsonElement relays)
+    {
+        var list = new List<RelayWire>();
+        foreach (var item in relays.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var channel = ReadInt(item, "channel") ?? ReadInt(item, "n");
+            if (channel is null || !item.TryGetProperty("on", out var onElement) || onElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                continue;
+            }
+
+            list.Add(new RelayWire(
+                channel.Value,
+                onElement.GetBoolean(),
+                ReadInt(item, "remainingSec"),
+                item.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String ? reason.GetString() : null,
+                item.TryGetProperty("mismatch", out var mismatch) && mismatch.ValueKind is JsonValueKind.True or JsonValueKind.False ? mismatch.GetBoolean() : null,
+                ReadInt(item, "channel")));
+        }
+
+        return list;
+    }
+
+    private static int? ReadInt(JsonElement item, string name)
+        => item.TryGetProperty(name, out var value) && value.TryGetInt32(out var number) ? number : null;
 
     private async Task<T> GetAsync<T>(DeviceEndpoint endpoint, string path, CancellationToken cancellationToken)
     {

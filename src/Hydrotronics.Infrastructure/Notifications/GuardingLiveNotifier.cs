@@ -37,6 +37,9 @@ public sealed class GuardingLiveNotifier(ILiveNotifier inner, ILogger logger) : 
     public Task RestartAsync(RestartEventDto restart, CancellationToken cancellationToken)
         => Guard(() => inner.RestartAsync(restart, cancellationToken), "RestartRecorded", cancellationToken);
 
+    public Task CameraStillAsync(CameraStillDto still, CancellationToken cancellationToken)
+        => Guard(() => inner.CameraStillAsync(still, cancellationToken), "CameraStillCaptured", cancellationToken);
+
     private async Task Guard(Func<Task> send, string name, CancellationToken cancellationToken)
     {
         try
