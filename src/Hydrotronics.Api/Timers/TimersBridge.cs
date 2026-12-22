@@ -1,8 +1,6 @@
 using Hydrotronics.TimersService.Exceptions;
 using Hydrotronics.TimersService.Hosting;
 using Hydrotronics.TimersService.Options;
-using Microsoft.AspNetCore.Mvc.ApplicationParts;
-
 namespace Hydrotronics.Api.Timers;
 
 public static class TimersBridge
@@ -15,34 +13,17 @@ public static class TimersBridge
     public static void AddTimersBridge(this WebApplicationBuilder builder)
     {
         builder.Services.Configure<TimersServiceOptions>(builder.Configuration.GetSection(TimersServiceOptions.Section));
-        if (UseRemote(builder.Configuration))
+        var timeout = builder.Configuration.GetValue("TimersService:ProxyTimeoutSeconds", 10);
+        builder.Services.AddHttpClient(HttpClientName, client =>
         {
-            var timeout = builder.Configuration.GetValue("TimersService:ProxyTimeoutSeconds", 10);
-            builder.Services.AddHttpClient(HttpClientName, client =>
-            {
-                client.Timeout = TimeSpan.FromSeconds(Math.Clamp(timeout, 1, 60));
-            });
-            return;
-        }
-
+            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(timeout, 1, 60));
+        });
         builder.Services.AddHydrotronicsTimers(builder.Configuration, builder.Environment.ContentRootPath);
     }
 
     public static IMvcBuilder ConfigureTimersParts(this IMvcBuilder mvc, IConfiguration configuration)
     {
-        if (UseRemote(configuration))
-        {
-            mvc.ConfigureApplicationPartManager(manager =>
-            {
-                var part = manager.ApplicationParts.FirstOrDefault(item => item.Name == "Hydrotronics.TimersService");
-                if (part is not null)
-                {
-                    manager.ApplicationParts.Remove(part);
-                }
-            });
-            return mvc;
-        }
-
+        _ = configuration;
         return mvc.AddHydrotronicsTimersControllers();
     }
 
@@ -56,14 +37,10 @@ public static class TimersBridge
 
     public static IApplicationBuilder UseTimersBridge(this WebApplication app)
     {
-        if (!UseRemote(app.Configuration))
-        {
-            return app;
-        }
-
         app.Use(async (context, next) =>
         {
-            if (!IsTimersPath(context.Request.Path))
+            var configuration = context.RequestServices.GetRequiredService<IConfiguration>();
+            if (!UseRemote(configuration) || !IsTimersPath(context.Request.Path))
             {
                 await next(context);
                 return;

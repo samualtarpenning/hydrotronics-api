@@ -64,13 +64,13 @@ public class ApiFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("HostMetrics__Source", "Push");
         Environment.SetEnvironmentVariable("Auth__ApiKey", "test-key");
         Environment.SetEnvironmentVariable("Hydrotronics__TimeHelperPath", TestClock.AbsentHelperPath);
-        Environment.SetEnvironmentVariable("TimersService__BaseUrl", "");
-        Environment.SetEnvironmentVariable("TimersService__DatabasePath", _timersDatabase);
     }
 
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:Hydrotronics", $"Data Source={_database}");
+        builder.UseSetting("TimersService:BaseUrl", "");
+        builder.UseSetting("TimersService:DatabasePath", _timersDatabase);
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:Hydrotronics"] = $"Data Source={_database}",

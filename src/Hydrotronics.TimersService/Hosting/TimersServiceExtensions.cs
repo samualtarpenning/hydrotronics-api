@@ -2,6 +2,7 @@ using Hydrotronics.TimersService.Data;
 using Hydrotronics.TimersService.Options;
 using Hydrotronics.TimersService.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 
 namespace Hydrotronics.TimersService.Hosting;
 
@@ -11,8 +12,13 @@ public static class TimersServiceExtensions
     {
         services.Configure<TimersServiceOptions>(configuration.GetSection(TimersServiceOptions.Section));
         services.Configure<TimersAuthOptions>(configuration.GetSection(TimersAuthOptions.Section));
-        var path = TimersDatabase.ResolvePath(configuration, contentRoot);
-        services.AddDbContext<TimersDbContext>(options => options.UseSqlite(TimersDatabase.ConnectionString(path)));
+        services.AddDbContext<TimersDbContext>((sp, options) =>
+        {
+            var current = sp.GetRequiredService<IConfiguration>();
+            var environment = sp.GetRequiredService<IHostEnvironment>();
+            var path = TimersDatabase.ResolvePath(current, environment.ContentRootPath);
+            options.UseSqlite(TimersDatabase.ConnectionString(path));
+        });
         services.AddScoped<SettingsService>();
         services.AddScoped<TimerRulesService>();
         services.AddSingleton<TimerEvaluationCache>();

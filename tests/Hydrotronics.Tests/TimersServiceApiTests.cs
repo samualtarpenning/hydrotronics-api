@@ -13,16 +13,11 @@ public sealed class TimersServiceFactory : WebApplicationFactory<Hydrotronics.Ti
 {
     private readonly string _database = Path.Combine(Path.GetTempPath(), $"hydro-timers-svc-{Guid.NewGuid():N}.db");
 
-    public TimersServiceFactory()
-    {
-        Environment.SetEnvironmentVariable("Auth__ApiKey", "timers-test-key");
-        Environment.SetEnvironmentVariable("TimersService__DatabasePath", _database);
-        Environment.SetEnvironmentVariable("TimersService__EvaluationIntervalSeconds", "30");
-    }
-
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
     {
         builder.UseSetting("Auth:ApiKey", "timers-test-key");
+        builder.UseSetting("TimersService:DatabasePath", _database);
+        builder.UseSetting("TimersService:EvaluationIntervalSeconds", "30");
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Auth:ApiKey"] = "timers-test-key",
@@ -50,15 +45,12 @@ public sealed class ProxyApiFactory : ApiFactory
 {
     private readonly string _baseUrl;
 
-    public ProxyApiFactory(string baseUrl)
-    {
-        _baseUrl = baseUrl;
-        Environment.SetEnvironmentVariable("TimersService__BaseUrl", baseUrl);
-    }
+    public ProxyApiFactory(string baseUrl) => _baseUrl = baseUrl;
 
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
+        builder.UseSetting("TimersService:BaseUrl", _baseUrl);
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["TimersService:BaseUrl"] = _baseUrl
