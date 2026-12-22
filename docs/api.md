@@ -111,3 +111,24 @@ Simulated mode seeds two devices when the database is empty:
 - relay `22222222-2222-4222-8222-222222222222`, key `sim-relay-key`
 
 The development frontend key is `dev-frontend-key`.
+
+## Granular timers and settings (`/api/v2`)
+
+`Hydrotronics.Api` exposes the same `/api/v2/timers/...` and `/api/v2/settings/...` routes as the standalone timers service. When `TimersService:BaseUrl` is set, those routes are forwarded to that process. When it is empty, the API hosts the timers database in-process so local development and tests stay on one URL. Both surfaces require `X-Api-Key`. JSON is camelCase. Window and Interval `mode` values are `Window` and `Interval`. Clock fields use `HH:mm:ss`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/v2/timers/rules?deviceKind=&actuatorId=` | List granular rules for `lights`, `pump`, `fan`, and `exhaust` |
+| GET | `/api/v2/timers/rules/{id}` | One rule |
+| POST | `/api/v2/timers/rules` | Create a rule. 409 when an enabled rule overlaps another enabled rule on the same device |
+| PUT | `/api/v2/timers/rules/{id}` | Replace a rule |
+| PATCH | `/api/v2/timers/rules/{id}/enabled` | `{ "enabled": true\|false }` |
+| DELETE | `/api/v2/timers/rules/{id}` | Delete a rule |
+| GET | `/api/v2/timers/preview?date=YYYY-MM-DD&deviceKind=` | 24-hour winning intervals: `startTime`, `endTime`, `ruleId`, `ruleName`, `mode`, `desiredOn` |
+| GET | `/api/v2/timers/evaluate?atUtc=` | Desired state per device at one UTC instant. Higher `priority` wins |
+| GET | `/api/v2/settings` | Unified snapshot: `camera`, `airQuality`, `timers`, `network`, `general` |
+| PUT | `/api/v2/settings/{section}` | Partial section update with validation and `updatedAtUtc` |
+
+A Window rule uses `startTime`, `endTime`, and `desiredOn`. Overnight windows such as `20:00:00`–`06:00:00` stay active after midnight on the following civil day. An Interval rule uses `onSeconds` and `offSeconds` of at least 1, optional `windowStart`/`windowEnd`, and `followPhotoperiod`. `daysOfWeek` is an array of English day names, or omitted for every day. An empty array is 400.
+
+Settings defaults: camera `captureTimes` `["08:00","18:00"]`, `retentionDays` 14; air quality `smoothingWindowMinutes` 5, `baselineHours` 24, `enterAbovePct` 10, `exitAbovePct` 7, `holdSeconds` 180; timers `timezone` `America/Chicago`, `defaultPumpMaxRunSeconds` 900; network `localSsid` `hydrotronics`, `updateChannel` `github-releases`; general `siteName` `Hydrotronics`. Do not put credentials in `localStreamUrl`.

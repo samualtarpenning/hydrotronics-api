@@ -53,6 +53,7 @@ public class ApiFactory : WebApplicationFactory<Program>
 {
     protected virtual string TimeTrust => "trusted";
     private readonly string _database = Path.Combine(Path.GetTempPath(), $"hydro-api-{Guid.NewGuid():N}.db");
+    private readonly string _timersDatabase = Path.Combine(Path.GetTempPath(), $"hydro-timers-{Guid.NewGuid():N}.db");
     private readonly string _stills = Path.Combine(Path.GetTempPath(), $"hydro-stills-{Guid.NewGuid():N}");
 
     public ApiFactory()
@@ -71,6 +72,8 @@ public class ApiFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:Hydrotronics", $"Data Source={_database}");
+        builder.UseSetting("TimersService:BaseUrl", "");
+        builder.UseSetting("TimersService:DatabasePath", _timersDatabase);
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:Hydrotronics"] = $"Data Source={_database}",
@@ -81,6 +84,8 @@ public class ApiFactory : WebApplicationFactory<Program>
             ["Auth:ApiKey"] = "test-key",
             ["Hydrotronics:TimeTrust"] = TimeTrust,
             ["Hydrotronics:TimeHelperPath"] = TestClock.AbsentHelperPath,
+            ["TimersService:BaseUrl"] = "",
+            ["TimersService:DatabasePath"] = _timersDatabase,
             ["Camera:Enabled"] = "false",
             ["Camera:StillsDirectory"] = _stills
         }));
@@ -89,12 +94,15 @@ public class ApiFactory : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        foreach (var suffix in new[] { "", "-wal", "-shm" })
+        foreach (var database in new[] { _database, _timersDatabase })
         {
-            var candidate = _database + suffix;
-            if (File.Exists(candidate))
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
             {
-                File.Delete(candidate);
+                var candidate = database + suffix;
+                if (File.Exists(candidate))
+                {
+                    File.Delete(candidate);
+                }
             }
         }
 

@@ -53,9 +53,12 @@ The API's unit is `After=host-metrics.service` and `Wants=host-metrics.service`.
 
 ```bash
 sudo cp deploy/hydrotronics.service /etc/systemd/system/hydrotronics.service
+sudo cp deploy/systemd/hydrotronics-timers.service /etc/systemd/system/hydrotronics-timers.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now hydrotronics
+sudo systemctl enable --now hydrotronics-timers hydrotronics
 ```
+
+The timers unit listens on `127.0.0.1:8081` and stores `/var/lib/hydrotronics/hydrotronics-timers.db`. Set `Auth__ApiKey` on that unit to the same frontend key as the API. The API unit sets `TimersService__BaseUrl=http://127.0.0.1:8081` so kiosk and desktop clients keep using port 8080.
 
 If this Pi already has the old unit, stop it after the new one is enabled: `sudo systemctl disable --now hydroponics`.
 

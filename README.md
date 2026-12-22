@@ -7,7 +7,10 @@ Target framework is `net11.0`, set only in `Directory.Build.props`. The API runs
 ```bash
 dotnet test Hydrotronics.slnx
 dotnet run --project src/Hydrotronics.Api --urls http://127.0.0.1:5080
+dotnet run --project src/Hydrotronics.TimersService --urls http://127.0.0.1:8081
 ```
+
+The timers service owns `/api/v2/timers` and `/api/v2/settings` and its SQLite file (`TimersService:DatabasePath`, default `/var/lib/hydrotronics/hydrotronics-timers.db`). Leave `TimersService:BaseUrl` empty on the main API to host those routes in-process. Set it to `http://127.0.0.1:8081` when the standalone service is running. The systemd unit is `deploy/systemd/hydrotronics-timers.service`.
 
 Swagger is at `http://127.0.0.1:5080/swagger`. Use Authorize to send `X-Api-Key` (`dev-frontend-key`) on frontend routes, and `X-Device-Key` (`sim-sensor-key` on the seeded sensor) on `POST /api/devices/{id}/heartbeat` and `POST /api/devices/{id}/readings`.
 
