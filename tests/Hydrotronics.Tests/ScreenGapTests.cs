@@ -668,6 +668,7 @@ public sealed class RecordingNotifier : ILiveNotifier
 public sealed class GapFactory : WebApplicationFactory<Program>
 {
     private readonly string _database = Path.Combine(Path.GetTempPath(), $"hydro-gap-{Guid.NewGuid():N}.db");
+    private readonly string _timersDatabase = Path.Combine(Path.GetTempPath(), $"hydro-gap-timers-{Guid.NewGuid():N}.db");
     public RecordingNotifier Notifier { get; } = new();
     public bool CaptureLive { get; init; }
 
@@ -681,6 +682,8 @@ public sealed class GapFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("Auth__ApiKey", "test-key");
         Environment.SetEnvironmentVariable("Hydrotronics__TimeTrust", "trusted");
         Environment.SetEnvironmentVariable("Hydrotronics__TimeHelperPath", TestClock.AbsentHelperPath);
+        Environment.SetEnvironmentVariable("TimersService__BaseUrl", "");
+        Environment.SetEnvironmentVariable("TimersService__DatabasePath", _timersDatabase);
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -695,7 +698,9 @@ public sealed class GapFactory : WebApplicationFactory<Program>
             ["HostMetrics:Source"] = "Push",
             ["Auth:ApiKey"] = "test-key",
             ["Hydrotronics:TimeTrust"] = "trusted",
-            ["Hydrotronics:TimeHelperPath"] = TestClock.AbsentHelperPath
+            ["Hydrotronics:TimeHelperPath"] = TestClock.AbsentHelperPath,
+            ["TimersService:BaseUrl"] = "",
+            ["TimersService:DatabasePath"] = _timersDatabase
         }));
         if (CaptureLive)
         {
@@ -710,12 +715,15 @@ public sealed class GapFactory : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        foreach (var suffix in new[] { "", "-wal", "-shm" })
+        foreach (var database in new[] { _database, _timersDatabase })
         {
-            var candidate = _database + suffix;
-            if (File.Exists(candidate))
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
             {
-                File.Delete(candidate);
+                var candidate = database + suffix;
+                if (File.Exists(candidate))
+                {
+                    File.Delete(candidate);
+                }
             }
         }
     }

@@ -53,6 +53,7 @@ public class ApiFactory : WebApplicationFactory<Program>
 {
     protected virtual string TimeTrust => "trusted";
     private readonly string _database = Path.Combine(Path.GetTempPath(), $"hydro-api-{Guid.NewGuid():N}.db");
+    private readonly string _timersDatabase = Path.Combine(Path.GetTempPath(), $"hydro-timers-{Guid.NewGuid():N}.db");
 
     public ApiFactory()
     {
@@ -63,6 +64,8 @@ public class ApiFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("HostMetrics__Source", "Push");
         Environment.SetEnvironmentVariable("Auth__ApiKey", "test-key");
         Environment.SetEnvironmentVariable("Hydrotronics__TimeHelperPath", TestClock.AbsentHelperPath);
+        Environment.SetEnvironmentVariable("TimersService__BaseUrl", "");
+        Environment.SetEnvironmentVariable("TimersService__DatabasePath", _timersDatabase);
     }
 
     protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
@@ -77,19 +80,24 @@ public class ApiFactory : WebApplicationFactory<Program>
             ["HostMetrics:Source"] = "Push",
             ["Auth:ApiKey"] = "test-key",
             ["Hydrotronics:TimeTrust"] = TimeTrust,
-            ["Hydrotronics:TimeHelperPath"] = TestClock.AbsentHelperPath
+            ["Hydrotronics:TimeHelperPath"] = TestClock.AbsentHelperPath,
+            ["TimersService:BaseUrl"] = "",
+            ["TimersService:DatabasePath"] = _timersDatabase
         }));
     }
 
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        foreach (var suffix in new[] { "", "-wal", "-shm" })
+        foreach (var database in new[] { _database, _timersDatabase })
         {
-            var candidate = _database + suffix;
-            if (File.Exists(candidate))
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
             {
-                File.Delete(candidate);
+                var candidate = database + suffix;
+                if (File.Exists(candidate))
+                {
+                    File.Delete(candidate);
+                }
             }
         }
     }

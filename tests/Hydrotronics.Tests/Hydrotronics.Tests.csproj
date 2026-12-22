@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\Hydrotronics.Application\Hydrotronics.Application.csproj" />
     <ProjectReference Include="..\..\src\Hydrotronics.Infrastructure\Hydrotronics.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Hydrotronics.Api\Hydrotronics.Api.csproj" />
+    <ProjectReference Include="..\..\src\Hydrotronics.TimersService\Hydrotronics.TimersService.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,6 +1,6 @@
 # Architecture
 
-`net11.0` is set once, in `Directory.Build.props`. Projects are Domain, Application, Infrastructure, Api, and the xUnit tests. Domain has no dependencies. Application is pure decision code. Infrastructure is EF Core SQLite, the ESP client, the simulator, and the grow loop. The API is the HTTP and SignalR edge.
+`net11.0` is set once, in `Directory.Build.props`. Projects are Domain, Application, Infrastructure, Api, TimersService, and the xUnit tests. Domain has no dependencies. Application is pure decision code. Infrastructure is EF Core SQLite, the ESP client, the simulator, and the grow loop. The API is the HTTP and SignalR edge.
 
 The clock for schedules is `America/Chicago`. Day and night follow the lighting schedule, not the wall clock. With no light schedule the phase is treated as day. The default crop is day-neutral / everbearing strawberry, and the default stage is vegetative.
 

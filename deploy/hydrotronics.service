@@ -1,7 +1,7 @@
 [Unit]
 Description=Hydrotronics API
-After=network-online.target host-metrics.service
-Wants=network-online.target host-metrics.service
+After=network-online.target host-metrics.service hydrotronics-timers.service
+Wants=network-online.target host-metrics.service hydrotronics-timers.service
 
 [Service]
 Type=simple
@@ -16,6 +16,8 @@ Environment=Hydrotronics__Mode=Hardware
 Environment=Hydrotronics__SeedDemo=false
 Environment=HostMetrics__Source=Flask
 Environment=HostMetrics__BaseUrl=http://127.0.0.1:5055
+Environment=TimersService__BaseUrl=http://127.0.0.1:8081
+Environment=TimersService__DatabasePath=/var/lib/hydrotronics/hydrotronics-timers.db
 ExecStart=/opt/hydrotronics/Hydrotronics.Api
 Restart=on-failure
 RestartSec=3

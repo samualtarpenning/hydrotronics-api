@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Hydrotronics.Api.Auth;
 using Hydrotronics.Api.Realtime;
+using Hydrotronics.Api.Timers;
 using Microsoft.AspNetCore.SignalR;
 using Hydrotronics.Application.Contracts;
 using Hydrotronics.Application.Exceptions;
@@ -20,11 +21,14 @@ using Serilog;
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration));
 builder.Services.AddHydrotronics(builder.Configuration, builder.Environment.ContentRootPath);
+builder.AddTimersBridge();
 builder.Services.AddSignalR(LiveHubTimeouts.Apply)
     .AddHubOptions<LiveHub>(options => LiveHubTimeouts.Apply(options))
     .AddJsonProtocol(options => ConfigureJson(options.PayloadSerializerOptions));
 builder.Services.AddSingleton<ILiveNotifier, SignalRLiveNotifier>();
-builder.Services.AddControllers().AddJsonOptions(options => ConfigureJson(options.JsonSerializerOptions));
+builder.Services.AddControllers()
+    .ConfigureTimersParts(builder.Configuration)
+    .AddJsonOptions(options => ConfigureJson(options.JsonSerializerOptions));
 builder.Services.ConfigureHttpJsonOptions(options => ConfigureJson(options.SerializerOptions));
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks().AddDbContextCheck<HydrotronicsDbContext>("database");
@@ -63,6 +67,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await DatabaseSeeder.SeedAsync(db, hydro, DateTimeOffset.UtcNow, CancellationToken.None);
     await scope.ServiceProvider.GetRequiredService<GrowService>().RehydrateAsync(CancellationToken.None);
 }
+await app.InitializeTimersBridgeAsync();
 
 app.UseExceptionHandler(handler => handler.Run(async context =>
 {
@@ -72,6 +77,7 @@ app.UseExceptionHandler(handler => handler.Run(async context =>
         NotFoundException => (StatusCodes.Status404NotFound, "Not found"),
         ConflictException => (StatusCodes.Status409Conflict, "Conflict"),
         AppValidationException => (StatusCodes.Status400BadRequest, "Invalid request"),
+        _ when TimersBridge.IsTimersException(error) => TimersBridge.MapTimersException(error!),
         _ => (StatusCodes.Status500InternalServerError, "Server error")
     };
     if (status == StatusCodes.Status500InternalServerError)
@@ -82,6 +88,7 @@ app.UseExceptionHandler(handler => handler.Run(async context =>
     await Results.Problem(title: title, detail: status == 500 ? "The request failed." : error?.Message, statusCode: status).ExecuteAsync(context);
 }));
 app.UseMiddleware<ApiKeyMiddleware>();
+app.UseTimersBridge();
 if (app.Configuration.GetValue("Swagger:Enabled", true))
 {
     app.UseSwagger();
