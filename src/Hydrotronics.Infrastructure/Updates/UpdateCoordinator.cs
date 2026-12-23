@@ -29,6 +29,7 @@ public sealed class UpdateCoordinator
     private readonly TimeProvider _time;
     private readonly ILogger<UpdateCoordinator> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly SemaphoreSlim _jobMutation = new(1, 1);
     private readonly object _checkLock = new();
     private Task? _checkTask;
     private string? _checkJobId;
@@ -86,10 +87,15 @@ public sealed class UpdateCoordinator
         var jobs = await _jobs.ListAsync(cancellationToken);
         foreach (var job in jobs.Where(item => UpdateJobMachine.IsActiveJob(item.Status)))
         {
-            var server = job.Targets.FirstOrDefault(item => item.Target == UpdateTargets.ServerApi);
-            if (server is not null && !UpdateJobMachine.IsTerminalStage(server.Stage))
+            if (await TryFinalizeAbandonedJobAsync(job, cancellationToken))
             {
-                await FinishServerRestartAsync(job, server, cancellationToken);
+                continue;
+            }
+
+            var server = job.Targets.FirstOrDefault(item => item.Target == UpdateTargets.ServerApi);
+            if (HelperOwnsJob(job, server))
+            {
+                await FinishServerRestartAsync(job, server!, cancellationToken);
                 continue;
             }
 
@@ -164,7 +170,21 @@ public sealed class UpdateCoordinator
                 var active = await _jobs.LoadAsync(_activeJobId, cancellationToken);
                 if (active is not null && UpdateJobMachine.IsActiveJob(active.Status))
                 {
-                    throw new UpdateProblemException(UpdateCodes.JobInProgress, $"Job {active.JobId} is still running.", jobId: active.JobId);
+                    if (!await TryFinalizeAbandonedJobAsync(active, cancellationToken))
+                    {
+                        throw new UpdateProblemException(UpdateCodes.JobInProgress, $"Job {active.JobId} is still running.", jobId: active.JobId);
+                    }
+                }
+
+                _activeJobId = null;
+            }
+
+            var diskActive = (await _jobs.ListAsync(cancellationToken)).FirstOrDefault(item => UpdateJobMachine.IsActiveJob(item.Status));
+            if (diskActive is not null)
+            {
+                if (!await TryFinalizeAbandonedJobAsync(diskActive, cancellationToken))
+                {
+                    throw new UpdateProblemException(UpdateCodes.JobInProgress, $"Job {diskActive.JobId} is still running.", jobId: diskActive.JobId);
                 }
             }
 
@@ -294,7 +314,7 @@ public sealed class UpdateCoordinator
             }
 
             job.CancelRequested = true;
-            await _jobs.SaveAsync(job, cancellationToken);
+            await SaveJobAsync(job, cancellationToken);
             return new UpdateCancelAcceptedDto { JobId = id, CancelRequested = true };
         }
         finally
@@ -822,54 +842,63 @@ public sealed class UpdateCoordinator
 
     private async Task RunJobAsync(string jobId, CancellationToken cancellationToken)
     {
-        var job = await _jobs.LoadAsync(jobId, cancellationToken);
-        if (job is null)
+        var handedOffToHelper = false;
+        try
         {
-            return;
-        }
-
-        job.Status = "running";
-        job.StartedUtc ??= _time.GetUtcNow();
-        await _jobs.SaveAsync(job, cancellationToken);
-
-        foreach (var order in job.Targets.Select(item => item.Order).OrderBy(item => item).ToList())
-        {
-            job = (await _jobs.LoadAsync(jobId, cancellationToken))!;
-            var target = job.Targets.First(item => item.Order == order);
-            if (job.CancelRequested && target.Stage == "queued")
-            {
-                UpdateJobMachine.SkipQueued(job, UpdateCodes.Cancelled, "Skipped because the job was cancelled.", _time.GetUtcNow());
-                await _jobs.SaveAsync(job, cancellationToken);
-                break;
-            }
-
-            if (UpdateJobMachine.IsTerminalStage(target.Stage))
-            {
-                continue;
-            }
-
-            await RunTargetAsync(job, target, cancellationToken);
-            job = (await _jobs.LoadAsync(jobId, cancellationToken))!;
-            var finished = job.Targets.First(item => item.Target == target.Target);
-            if (finished.ErrorCode == UpdateCodes.RollbackFailed)
-            {
-                UpdateJobMachine.SkipQueued(job, UpdateCodes.RollbackFailed, "Stopped because rollback failed.", _time.GetUtcNow());
-                await _jobs.SaveAsync(job, cancellationToken);
-                await RaiseRollbackAlertAsync(job, finished, cancellationToken);
-                break;
-            }
-
-            if (target.Target == UpdateTargets.ServerApi && job.ServerRestart.Expected
-                && !string.Equals(_options.Value.HelperMode, "simulate", StringComparison.OrdinalIgnoreCase))
+            var job = await _jobs.LoadAsync(jobId, cancellationToken);
+            if (job is null)
             {
                 return;
             }
-        }
 
-        job = (await _jobs.LoadAsync(jobId, cancellationToken))!;
-        if (job.Targets.All(item => UpdateJobMachine.IsTerminalStage(item.Stage)))
+            job.Status = "running";
+            job.StartedUtc ??= _time.GetUtcNow();
+            await SaveJobAsync(job, cancellationToken);
+
+            foreach (var order in job.Targets.Select(item => item.Order).OrderBy(item => item).ToList())
+            {
+                job = (await _jobs.LoadAsync(jobId, cancellationToken))!;
+                var target = job.Targets.First(item => item.Order == order);
+                if (job.CancelRequested && target.Stage == "queued")
+                {
+                    UpdateJobMachine.SkipQueued(job, UpdateCodes.Cancelled, "Skipped because the job was cancelled.", _time.GetUtcNow());
+                    await SaveJobAsync(job, cancellationToken);
+                    break;
+                }
+
+                if (UpdateJobMachine.IsTerminalStage(target.Stage))
+                {
+                    continue;
+                }
+
+                await RunTargetAsync(job, target, cancellationToken);
+                job = (await _jobs.LoadAsync(jobId, cancellationToken))!;
+                var finished = job.Targets.First(item => item.Target == target.Target);
+                if (finished.ErrorCode == UpdateCodes.RollbackFailed)
+                {
+                    UpdateJobMachine.SkipQueued(job, UpdateCodes.RollbackFailed, "Stopped because rollback failed.", _time.GetUtcNow());
+                    await SaveJobAsync(job, cancellationToken);
+                    await RaiseRollbackAlertAsync(job, finished, cancellationToken);
+                    break;
+                }
+
+                if (HelperOwnsJob(job, finished))
+                {
+                    handedOffToHelper = true;
+                    return;
+                }
+            }
+        }
+        catch (Exception ex)
         {
-            await CompleteJobAsync(job, cancellationToken);
+            _logger.LogError(ex, "Update job {JobId} failed before it could finish.", jobId);
+        }
+        finally
+        {
+            if (!handedOffToHelper)
+            {
+                await EnsureJobFinalizedAsync(jobId, CancellationToken.None);
+            }
         }
     }
 
@@ -993,11 +1022,16 @@ public sealed class UpdateCoordinator
 
         var file = await EnsureCachedAsync(job, target, cache.Kiosk, _options.Value.KioskRepo, cancellationToken);
         await SetStageAsync(job, target, "pushing", 0, "Copying the kiosk tarball over SSH.", cancellationToken);
-        var progress = new Progress<int>(percent =>
+        var progress = CreateProgressSink(job, target, "pushing", "Copying the kiosk tarball over SSH.", throttle: false);
+        try
         {
-            _ = SetStageAsync(job, target, "pushing", percent, "Copying the kiosk tarball over SSH.", CancellationToken.None);
-        });
-        await _kiosk.PushAndInstallAsync(file, cache.Kiosk.Sha256, progress, cancellationToken);
+            await _kiosk.PushAndInstallAsync(file, cache.Kiosk.Sha256, progress, cancellationToken);
+        }
+        finally
+        {
+            await progress.FlushAsync();
+        }
+
         await SetStageAsync(job, target, "health-check", null, "Checking the kiosk installed SHA-256.", cancellationToken);
         var status = await _kiosk.ProbeAsync(cancellationToken);
         if (!status.Online || !string.Equals(status.InstalledSha256, cache.Kiosk.Sha256, StringComparison.OrdinalIgnoreCase))
@@ -1071,7 +1105,7 @@ public sealed class UpdateCoordinator
         job.HelperStartedUtc = job.ServerRestart.StartedUtc;
         target.Stage = "restarting";
         UpdateJobMachine.Bump(job, target);
-        await _jobs.SaveAsync(job, cancellationToken);
+        await SaveJobAsync(job, cancellationToken);
         await PublishProgressAsync(job, target, cancellationToken);
 
         if (string.Equals(_options.Value.HelperMode, "simulate", StringComparison.OrdinalIgnoreCase))
@@ -1113,19 +1147,16 @@ public sealed class UpdateCoordinator
             ?? throw new InvalidOperationException("Release asset was not found.");
 
         await SetStageAsync(job, target, "downloading", 0, "Server downloading " + assetName + " from GitHub.", cancellationToken);
-        var lastSent = DateTimeOffset.MinValue;
-        var progress = new Progress<int>(percent =>
+        var progress = CreateProgressSink(job, target, "downloading", "Server downloading " + assetName + " from GitHub.", throttle: true);
+        try
         {
-            var now = _time.GetUtcNow();
-            if (now - lastSent < TimeSpan.FromSeconds(1) && percent < 100)
-            {
-                return;
-            }
+            await _github.DownloadAsync(asset.DownloadUrl, path, progress, cancellationToken);
+        }
+        finally
+        {
+            await progress.FlushAsync();
+        }
 
-            lastSent = now;
-            _ = SetStageAsync(job, target, "downloading", percent, "Server downloading " + assetName + " from GitHub.", CancellationToken.None);
-        });
-        await _github.DownloadAsync(asset.DownloadUrl, path, progress, cancellationToken);
         await SetStageAsync(job, target, "verifying", null, "Verifying SHA-256.", cancellationToken);
         var actual = await Hashing.Sha256FileAsync(path, cancellationToken);
         if (release.Sha256 is not null && !string.Equals(actual, release.Sha256, StringComparison.OrdinalIgnoreCase))
@@ -1175,9 +1206,19 @@ public sealed class UpdateCoordinator
 
     private async Task CompleteJobAsync(UpdateJobDto job, CancellationToken cancellationToken)
     {
+        if (UpdateJobMachine.IsTerminalJob(job.Status) && job.FinishedUtc is not null)
+        {
+            if (_activeJobId == job.JobId)
+            {
+                _activeJobId = null;
+            }
+
+            return;
+        }
+
         job.Status = UpdateJobMachine.ComputeJobStatus(job.Targets, job.CancelRequested);
         job.FinishedUtc = _time.GetUtcNow();
-        await _jobs.SaveAsync(job, cancellationToken);
+        await SaveJobAsync(job, cancellationToken);
         if (_activeJobId == job.JobId)
         {
             _activeJobId = null;
@@ -1202,24 +1243,175 @@ public sealed class UpdateCoordinator
 
     private async Task SetStageAsync(UpdateJobDto job, UpdateJobTargetDto target, string stage, int? percent, string? message, CancellationToken cancellationToken)
     {
-        target.Stage = stage;
-        target.Percent = percent;
-        target.Message = message;
-        UpdateJobMachine.Bump(job, target);
-        await _jobs.SaveAsync(job, cancellationToken);
+        await _jobMutation.WaitAsync(cancellationToken);
+        try
+        {
+            if (UpdateJobMachine.IsTerminalStage(target.Stage) && !UpdateJobMachine.IsTerminalStage(stage))
+            {
+                return;
+            }
+
+            target.Stage = stage;
+            target.Percent = percent;
+            target.Message = message;
+            UpdateJobMachine.Bump(job, target);
+            await _jobs.SaveAsync(job, cancellationToken);
+        }
+        finally
+        {
+            _jobMutation.Release();
+        }
+
         await PublishProgressAsync(job, target, cancellationToken);
     }
 
     private async Task FinishTargetAsync(UpdateJobDto job, UpdateJobTargetDto target, string stage, string? error, string? message, CancellationToken cancellationToken)
     {
-        target.Stage = stage;
-        target.ErrorCode = error;
-        target.Message = message;
-        target.Percent = stage == "done" ? 100 : target.Percent;
-        target.FinishedUtc = _time.GetUtcNow();
-        UpdateJobMachine.Bump(job, target);
-        await _jobs.SaveAsync(job, cancellationToken);
+        await _jobMutation.WaitAsync(cancellationToken);
+        try
+        {
+            target.Stage = stage;
+            target.ErrorCode = error;
+            target.Message = message;
+            target.Percent = stage == "done" ? 100 : target.Percent;
+            target.FinishedUtc = _time.GetUtcNow();
+            UpdateJobMachine.Bump(job, target);
+            await _jobs.SaveAsync(job, cancellationToken);
+        }
+        finally
+        {
+            _jobMutation.Release();
+        }
+
         await PublishProgressAsync(job, target, cancellationToken);
+    }
+
+    private SerialProgressSink CreateProgressSink(UpdateJobDto job, UpdateJobTargetDto target, string stage, string message, bool throttle)
+        => new(percent => PersistProgressAsync(job, target, stage, percent, message), _time, _logger, throttle);
+
+    private async Task PersistProgressAsync(UpdateJobDto job, UpdateJobTargetDto target, string stage, int percent, string message)
+    {
+        await _jobMutation.WaitAsync(CancellationToken.None);
+        try
+        {
+            if (UpdateJobMachine.IsTerminalStage(target.Stage) || !string.Equals(target.Stage, stage, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            target.Percent = percent;
+            target.Message = message;
+            UpdateJobMachine.Bump(job, target);
+            await _jobs.SaveAsync(job, CancellationToken.None);
+        }
+        finally
+        {
+            _jobMutation.Release();
+        }
+
+        await PublishProgressAsync(job, target, CancellationToken.None);
+    }
+
+    private async Task SaveJobAsync(UpdateJobDto job, CancellationToken cancellationToken)
+    {
+        await _jobMutation.WaitAsync(cancellationToken);
+        try
+        {
+            await _jobs.SaveAsync(job, cancellationToken);
+        }
+        finally
+        {
+            _jobMutation.Release();
+        }
+    }
+
+    private bool HelperOwnsJob(UpdateJobDto job, UpdateJobTargetDto? target)
+    {
+        if (target is null || target.Target != UpdateTargets.ServerApi || UpdateJobMachine.IsTerminalStage(target.Stage))
+        {
+            return false;
+        }
+
+        if (string.Equals(_options.Value.HelperMode, "simulate", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return target.Stage == "restarting" || job.HelperStartedUtc is not null;
+    }
+
+    private async Task<bool> TryFinalizeAbandonedJobAsync(UpdateJobDto job, CancellationToken cancellationToken)
+    {
+        if (!UpdateJobMachine.IsActiveJob(job.Status))
+        {
+            return false;
+        }
+
+        var server = job.Targets.FirstOrDefault(item => item.Target == UpdateTargets.ServerApi);
+        if (HelperOwnsJob(job, server))
+        {
+            return false;
+        }
+
+        if (job.Targets.Count > 0 && job.Targets.All(item => UpdateJobMachine.IsTerminalStage(item.Stage)))
+        {
+            await CompleteJobAsync(job, cancellationToken);
+            return true;
+        }
+
+        return false;
+    }
+
+    private async Task EnsureJobFinalizedAsync(string jobId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var job = await _jobs.LoadAsync(jobId, cancellationToken);
+            if (job is null)
+            {
+                if (_activeJobId == jobId)
+                {
+                    _activeJobId = null;
+                }
+
+                return;
+            }
+
+            if (UpdateJobMachine.IsTerminalJob(job.Status))
+            {
+                if (_activeJobId == job.JobId)
+                {
+                    _activeJobId = null;
+                }
+
+                return;
+            }
+
+            var server = job.Targets.FirstOrDefault(item => item.Target == UpdateTargets.ServerApi);
+            if (HelperOwnsJob(job, server))
+            {
+                return;
+            }
+
+            foreach (var target in job.Targets.Where(item => !UpdateJobMachine.IsTerminalStage(item.Stage)))
+            {
+                target.Stage = "failed";
+                target.ErrorCode = UpdateCodes.InstallFailed;
+                target.Message = "The update job exited before this target finished.";
+                target.FinishedUtc = _time.GetUtcNow();
+                UpdateJobMachine.Bump(job, target);
+            }
+
+            await CompleteJobAsync(job, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not finalize update job {JobId}.", jobId);
+            if (_activeJobId == jobId)
+            {
+                _activeJobId = null;
+            }
+        }
     }
 
     private Task PublishProgressAsync(UpdateJobDto job, UpdateJobTargetDto target, CancellationToken cancellationToken)
@@ -1311,5 +1503,90 @@ public sealed class UpdateCoordinator
         public CachedReleaseInfo? ServerApi { get; set; }
         public CachedReleaseInfo? Timers { get; set; }
         public CachedReleaseInfo? Kiosk { get; set; }
+    }
+
+    private sealed class SerialProgressSink : IProgress<int>
+    {
+        private readonly Func<int, Task> _write;
+        private readonly TimeProvider _time;
+        private readonly ILogger _logger;
+        private readonly bool _throttle;
+        private readonly object _gate = new();
+        private Task _pending = Task.CompletedTask;
+        private DateTimeOffset _lastSent = DateTimeOffset.MinValue;
+        private int _lastPercent = -1;
+
+        public SerialProgressSink(Func<int, Task> write, TimeProvider time, ILogger logger, bool throttle)
+        {
+            _write = write;
+            _time = time;
+            _logger = logger;
+            _throttle = throttle;
+        }
+
+        public void Report(int percent)
+        {
+            lock (_gate)
+            {
+                if (_throttle)
+                {
+                    var now = _time.GetUtcNow();
+                    if (now - _lastSent < TimeSpan.FromSeconds(1) && percent < 100)
+                    {
+                        return;
+                    }
+
+                    _lastSent = now;
+                }
+
+                if (percent == _lastPercent)
+                {
+                    return;
+                }
+
+                _lastPercent = percent;
+                var previous = _pending;
+                _pending = ContinueAsync(previous, percent);
+            }
+        }
+
+        public async Task FlushAsync()
+        {
+            Task pending;
+            lock (_gate)
+            {
+                pending = _pending;
+            }
+
+            try
+            {
+                await pending.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Update progress flush failed.");
+            }
+        }
+
+        private async Task ContinueAsync(Task previous, int percent)
+        {
+            try
+            {
+                await previous.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Previous update progress save failed.");
+            }
+
+            try
+            {
+                await _write(percent).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not persist update progress.");
+            }
+        }
     }
 }

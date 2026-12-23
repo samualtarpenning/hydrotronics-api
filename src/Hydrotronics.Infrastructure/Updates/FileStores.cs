@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Hydrotronics.Application.Updates;
 using Microsoft.Extensions.Options;
@@ -74,14 +75,31 @@ public static class AtomicJson
             Directory.CreateDirectory(directory);
         }
 
-        var temp = path + ".tmp";
-        await using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
         {
-            await JsonSerializer.SerializeAsync(stream, value, Json, cancellationToken);
-            await stream.FlushAsync(cancellationToken);
-        }
+            await using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                await JsonSerializer.SerializeAsync(stream, value, Json, cancellationToken);
+                await stream.FlushAsync(cancellationToken);
+            }
 
-        File.Move(temp, path, overwrite: true);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp))
+            {
+                try
+                {
+                    File.Delete(temp);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // The unique temp file is leftover only if the process lost the race to delete it.
+                }
+            }
+        }
     }
 
     public static async Task<T?> ReadAsync<T>(string path, CancellationToken cancellationToken)
@@ -98,8 +116,21 @@ public static class AtomicJson
 
 public sealed class UpdateJobStore(UpdatePaths paths)
 {
-    public Task SaveAsync(UpdateJobDto job, CancellationToken cancellationToken)
-        => AtomicJson.WriteAsync(paths.JobFile(job.JobId), job, cancellationToken);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _fileLocks = new(StringComparer.Ordinal);
+
+    public async Task SaveAsync(UpdateJobDto job, CancellationToken cancellationToken)
+    {
+        var gate = _fileLocks.GetOrAdd(job.JobId, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            await AtomicJson.WriteAsync(paths.JobFile(job.JobId), job, cancellationToken);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
 
     public Task<UpdateJobDto?> LoadAsync(string jobId, CancellationToken cancellationToken)
         => AtomicJson.ReadAsync<UpdateJobDto>(paths.JobFile(jobId), cancellationToken);
@@ -128,6 +159,8 @@ public sealed class UpdateJobStore(UpdatePaths paths)
 
 public sealed class UpdateSettingsStore(UpdatePaths paths)
 {
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
     public async Task<UpdateSettingsDto> LoadAsync(CancellationToken cancellationToken)
     {
         var stored = await AtomicJson.ReadAsync<UpdateSettingsDto>(paths.SettingsFile, cancellationToken);
@@ -148,14 +181,36 @@ public sealed class UpdateSettingsStore(UpdatePaths paths)
         }
     }
 
-    public Task SaveAsync(UpdateSettingsDto settings, CancellationToken cancellationToken)
-        => AtomicJson.WriteAsync(paths.SettingsFile, settings, cancellationToken);
+    public async Task SaveAsync(UpdateSettingsDto settings, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await AtomicJson.WriteAsync(paths.SettingsFile, settings, cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 }
 
 public sealed class UpdateInventoryStore(UpdatePaths paths)
 {
-    public Task SaveAsync<T>(T value, CancellationToken cancellationToken)
-        => AtomicJson.WriteAsync(paths.InventoryFile, value, cancellationToken);
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public async Task SaveAsync<T>(T value, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await AtomicJson.WriteAsync(paths.InventoryFile, value, cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 
     public Task<T?> LoadAsync<T>(CancellationToken cancellationToken)
         => AtomicJson.ReadAsync<T>(paths.InventoryFile, cancellationToken);
