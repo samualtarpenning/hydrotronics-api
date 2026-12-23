@@ -650,8 +650,8 @@ public sealed class UpdateCoordinator
             : kiosk.InstalledSha256;
         var available = cache.Kiosk?.AvailableVersion;
         var shaDiffers = !string.IsNullOrWhiteSpace(cache.Kiosk?.Sha256)
-            && !string.IsNullOrWhiteSpace(kiosk.InstalledSha256)
-            && !string.Equals(cache.Kiosk.Sha256, kiosk.InstalledSha256, StringComparison.OrdinalIgnoreCase);
+            && (string.IsNullOrWhiteSpace(kiosk.InstalledSha256)
+                || !string.Equals(cache.Kiosk.Sha256, kiosk.InstalledSha256, StringComparison.OrdinalIgnoreCase));
         var newer = shaDiffers || (!string.IsNullOrWhiteSpace(available) && !string.Equals(available, current, StringComparison.OrdinalIgnoreCase));
         var state = cache.Kiosk is null ? "unknown" : newer ? "available" : "up-to-date";
         string? blocked = null;

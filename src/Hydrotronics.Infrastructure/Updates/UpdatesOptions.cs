@@ -21,7 +21,7 @@ public sealed class UpdatesOptions
     public string GitHubApiBase { get; set; } = "https://api.github.com";
     public string ApiRepo { get; set; } = "samualtarpenning/hydrotronics-api";
     public string KioskRepo { get; set; } = "samualtarpenning/hydrotronics-kiosk";
-    public int CheckTimeoutSeconds { get; set; } = 10;
+    public int CheckTimeoutSeconds { get; set; } = 25;
     public int HelperTimeoutMinutes { get; set; } = 10;
     public bool ProbeLan { get; set; } = true;
     public bool AllowGitHub { get; set; } = true;

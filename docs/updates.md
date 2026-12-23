@@ -54,6 +54,7 @@ Job files live in `/var/lib/hydrotronics/updates/jobs/<id>.json`. Settings live 
    ```
    command="/usr/local/bin/hydrotronics-kiosk-ssh-command",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAA... hydro-kiosk
    ```
+   The wrapper accepts the SHA probe even when `/opt/hydroponics/.installed-sha256` is missing, and it accepts legacy `scp -t` uploads into `/home/samual/incoming`. The API calls `scp -O` so OpenSSH 10 uses the SCP protocol instead of SFTP.
 
 The API starts `hydrotronics-updater@<jobId>.service` through polkit (`deploy/49-hydrotronics-updater.rules`). The sudoers fallback is `deploy/hydrotronics-updater.sudoers`. The helper runs `/usr/local/bin/hydrotronics-update --tag <tag>` outside the API cgroup, then the restarted API finishes the job from the job file.
 
