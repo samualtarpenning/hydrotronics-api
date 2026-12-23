@@ -1,14 +1,19 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Hydrotronics.Application.Devices;
 using Hydrotronics.Domain;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Hydrotronics.Infrastructure.Devices;
 
-public sealed class Esp8266Client(HttpClient http) : IDeviceGateway
+public sealed class Esp8266Client(HttpClient http, ILogger<Esp8266Client>? logger = null) : IDeviceGateway
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private readonly ILogger _logger = logger ?? NullLogger<Esp8266Client>.Instance;
 
     public async Task<DevicePollResult> PollAsync(DeviceEndpoint endpoint, CancellationToken cancellationToken)
     {
@@ -108,13 +113,21 @@ public sealed class Esp8266Client(HttpClient http) : IDeviceGateway
             var payload = new RelayCommandPayload(on, durationSeconds is > 0 ? durationSeconds : null);
             using var request = new HttpRequestMessage(HttpMethod.Post, Combine(endpoint.Host, $"/api/relay/{relay}"))
             {
-                Content = JsonContent.Create(payload, options: Json)
+                Content = JsonBody(payload)
             };
             request.Headers.TryAddWithoutValidation("X-Device-Key", endpoint.DeviceKey);
             using var response = await http.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
-                return new RelayCommandResult(false, on, $"Relay command returned {(int)response.StatusCode}.");
+                var body = await ReadBodyAsync(response, cancellationToken);
+                var error = FormatHttpError("Relay command", (int)response.StatusCode, body);
+                _logger.LogWarning(
+                    "ESP POST /api/relay/{Relay} to {Host} returned {Status}: {Body}",
+                    relay,
+                    endpoint.Host,
+                    (int)response.StatusCode,
+                    body);
+                return new RelayCommandResult(false, on, error);
             }
 
             var relays = await ReadRelaysAsync(response, cancellationToken);
@@ -130,6 +143,14 @@ public sealed class Esp8266Client(HttpClient http) : IDeviceGateway
 
             return new RelayCommandResult(false, on, ex.Message);
         }
+    }
+
+    internal static StringContent JsonBody<T>(T payload)
+    {
+        var json = JsonSerializer.Serialize(payload, Json);
+        var content = new StringContent(json, Encoding.UTF8);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return content;
     }
 
     internal static async Task<IReadOnlyList<RelayWire>> ReadRelaysAsync(HttpResponseMessage response, CancellationToken cancellationToken)
@@ -223,4 +244,19 @@ public sealed class Esp8266Client(HttpClient http) : IDeviceGateway
         var baseUri = normalized.EndsWith('/') ? normalized : normalized + "/";
         return new Uri(new Uri(baseUri), path.TrimStart('/'));
     }
+
+    private static async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return "";
+        }
+
+        var trimmed = body.Trim();
+        return trimmed.Length <= 300 ? trimmed : trimmed[..300];
+    }
+
+    private static string FormatHttpError(string action, int status, string body)
+        => string.IsNullOrWhiteSpace(body) ? $"{action} returned {status}." : $"{action} returned {status}: {body}";
 }
