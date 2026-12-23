@@ -23,6 +23,8 @@ public sealed class UpdatesOptions
     public string KioskRepo { get; set; } = "samualtarpenning/hydrotronics-kiosk";
     public int CheckTimeoutSeconds { get; set; } = 25;
     public int HelperTimeoutMinutes { get; set; } = 10;
+    public int HelperWatchTimeoutSeconds { get; set; } = 90;
+    public int HelperWatchPollMilliseconds { get; set; } = 500;
     public bool ProbeLan { get; set; } = true;
     public bool AllowGitHub { get; set; } = true;
 }
