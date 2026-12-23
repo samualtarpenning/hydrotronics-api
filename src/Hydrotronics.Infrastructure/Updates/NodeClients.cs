@@ -24,28 +24,64 @@ public sealed class HttpLanProbe(IHttpClientFactory httpFactory) : ILanProbe
     }
 }
 
-public sealed class SshKioskClient(IOptions<UpdatesOptions> options, ILogger<SshKioskClient> logger) : IKioskClient
+public sealed class SshKioskClient : IKioskClient
 {
+    internal const int ConnectTimeoutSeconds = 10;
+    internal const string InstalledShaCommand = "cat /opt/hydroponics/.installed-sha256";
+    internal const string ReleaseCommitCommand =
+        "python3 -c \"import json;print(json.load(open('/opt/hydroponics/.release-info.json')).get('commit',''))\"";
+
+    private readonly IOptions<UpdatesOptions> _options;
+    private readonly ILogger<SshKioskClient> _logger;
+    private readonly IKioskProcessRunner _runner;
+
+    public SshKioskClient(IOptions<UpdatesOptions> options, ILogger<SshKioskClient> logger)
+        : this(options, logger, new KioskProcessRunner(logger))
+    {
+    }
+
+    internal SshKioskClient(IOptions<UpdatesOptions> options, ILogger<SshKioskClient> logger, IKioskProcessRunner runner)
+    {
+        _options = options;
+        _logger = logger;
+        _runner = runner;
+    }
+
     public async Task<KioskStatus> ProbeAsync(CancellationToken cancellationToken)
     {
-        if (!options.Value.ProbeLan)
+        if (!_options.Value.ProbeLan)
         {
             return new KioskStatus { Online = false };
         }
 
-        var sha = await RunSshAsync("cat /opt/hydroponics/.installed-sha256", cancellationToken);
-        if (sha.ExitCode != 0)
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(ProbeBudget(_options.Value));
+        try
         {
+            var sha = await RunSshAsync(InstalledShaCommand, timeout.Token);
+            if (sha.ExitCode != 0)
+            {
+                _logger.LogWarning(
+                    "Kiosk SSH probe failed with exit {ExitCode}: {Error}",
+                    sha.ExitCode,
+                    ProbeError(sha));
+                return new KioskStatus { Online = false };
+            }
+
+            var commit = await RunSshAsync(ReleaseCommitCommand, timeout.Token);
+            var installed = sha.StandardOutput.Trim();
+            return new KioskStatus
+            {
+                Online = true,
+                InstalledSha256 = string.IsNullOrWhiteSpace(installed) ? null : installed.ToLowerInvariant(),
+                Commit = string.IsNullOrWhiteSpace(commit.StandardOutput) ? null : commit.StandardOutput.Trim()
+            };
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning("Kiosk SSH probe timed out after {TimeoutSeconds}s.", ProbeBudget(_options.Value).TotalSeconds);
             return new KioskStatus { Online = false };
         }
-
-        var commit = await RunSshAsync("python3 -c \"import json;print(json.load(open('/opt/hydroponics/.release-info.json')).get('commit',''))\"", cancellationToken);
-        return new KioskStatus
-        {
-            Online = true,
-            InstalledSha256 = sha.Output.Trim().ToLowerInvariant(),
-            Commit = string.IsNullOrWhiteSpace(commit.Output) ? null : commit.Output.Trim()
-        };
     }
 
     public async Task PushAndInstallAsync(string localFile, string sha256, IProgress<int>? percent, CancellationToken cancellationToken)
@@ -56,12 +92,12 @@ public sealed class SshKioskClient(IOptions<UpdatesOptions> options, ILogger<Ssh
         var copy = await RunScpAsync(localFile, remote, cancellationToken);
         if (copy.ExitCode != 0)
         {
-            throw new InvalidOperationException("scp to the kiosk failed: " + copy.Output);
+            throw new InvalidOperationException("scp to the kiosk failed: " + CombinedOutput(copy));
         }
 
         percent?.Report(60);
         var remoteHash = await RunSshAsync("sha256sum " + remote, cancellationToken);
-        if (remoteHash.ExitCode != 0 || !remoteHash.Output.StartsWith(sha256, StringComparison.OrdinalIgnoreCase))
+        if (remoteHash.ExitCode != 0 || !remoteHash.StandardOutput.StartsWith(sha256, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("kiosk SHA-256 did not match the cached artifact.");
         }
@@ -72,66 +108,111 @@ public sealed class SshKioskClient(IOptions<UpdatesOptions> options, ILogger<Ssh
         var install = await RunSshAsync($"hydroponics-ui-update --source {remote} --sha256 {sha256}", cancellationToken);
         if (install.ExitCode != 0)
         {
-            throw new InvalidOperationException("kiosk updater failed: " + install.Output);
+            throw new InvalidOperationException("kiosk updater failed: " + CombinedOutput(install));
         }
 
         percent?.Report(100);
     }
 
-    private Task<ProcessResult> RunSshAsync(string remoteCommand, CancellationToken cancellationToken)
+    internal static IReadOnlyList<string> BuildSshArguments(UpdatesOptions opt, string remoteCommand)
+        =>
+        [
+            "-i", opt.KioskSshKeyPath,
+            "-o", "StrictHostKeyChecking=yes",
+            "-o", "UserKnownHostsFile=" + opt.KioskKnownHostsPath,
+            "-o", "BatchMode=yes",
+            "-o", "ConnectTimeout=" + ConnectTimeoutSeconds,
+            opt.KioskUser + "@" + opt.KioskHost,
+            remoteCommand
+        ];
+
+    internal static IReadOnlyList<string> BuildScpArguments(UpdatesOptions opt, string localFile, string remotePath)
+        =>
+        [
+            "-O",
+            "-i", opt.KioskSshKeyPath,
+            "-o", "StrictHostKeyChecking=yes",
+            "-o", "UserKnownHostsFile=" + opt.KioskKnownHostsPath,
+            "-o", "BatchMode=yes",
+            "-o", "ConnectTimeout=" + ConnectTimeoutSeconds,
+            localFile,
+            opt.KioskUser + "@" + opt.KioskHost + ":" + remotePath
+        ];
+
+    internal static TimeSpan ProbeBudget(UpdatesOptions options)
     {
-        var opt = options.Value;
-        var args = SshBase(opt) + " " + opt.KioskUser + "@" + opt.KioskHost + " " + Quote(remoteCommand);
-        return RunAsync("ssh", args, cancellationToken);
+        var checkSeconds = Math.Clamp(options.CheckTimeoutSeconds, 1, 60);
+        var minimum = ConnectTimeoutSeconds * 2 + 5;
+        return TimeSpan.FromSeconds(Math.Max(checkSeconds, minimum));
     }
 
-    private Task<ProcessResult> RunScpAsync(string localFile, string remotePath, CancellationToken cancellationToken)
+    private Task<KioskProcessResult> RunSshAsync(string remoteCommand, CancellationToken cancellationToken)
+        => _runner.RunAsync("ssh", BuildSshArguments(_options.Value, remoteCommand), cancellationToken);
+
+    private Task<KioskProcessResult> RunScpAsync(string localFile, string remotePath, CancellationToken cancellationToken)
+        => _runner.RunAsync("scp", BuildScpArguments(_options.Value, localFile, remotePath), cancellationToken);
+
+    private static string CombinedOutput(KioskProcessResult result)
+        => result.StandardOutput + result.StandardError;
+
+    private static string ProbeError(KioskProcessResult result)
     {
-        var opt = options.Value;
-        var args = "-i " + Quote(opt.KioskSshKeyPath)
-            + " -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + Quote(opt.KioskKnownHostsPath)
-            + " -o BatchMode=yes "
-            + Quote(localFile) + " " + opt.KioskUser + "@" + opt.KioskHost + ":" + remotePath;
-        return RunAsync("scp", args, cancellationToken);
+        var error = string.IsNullOrWhiteSpace(result.StandardError) ? result.StandardOutput : result.StandardError;
+        return string.IsNullOrWhiteSpace(error) ? "(no output)" : error.Trim();
     }
+}
 
-    private static string SshBase(UpdatesOptions opt)
-        => "-i " + Quote(opt.KioskSshKeyPath)
-            + " -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + Quote(opt.KioskKnownHostsPath)
-            + " -o BatchMode=yes -o ConnectTimeout=5";
+internal interface IKioskProcessRunner
+{
+    Task<KioskProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken);
+}
 
-    private async Task<ProcessResult> RunAsync(string file, string args, CancellationToken cancellationToken)
+internal readonly record struct KioskProcessResult(int ExitCode, string StandardOutput, string StandardError);
+
+internal sealed class KioskProcessRunner(ILogger? logger = null) : IKioskProcessRunner
+{
+    public static KioskProcessRunner Instance { get; } = new();
+
+    public async Task<KioskProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
         try
         {
-            using var process = new Process
-            {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = file,
-                    Arguments = args,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false
-                }
-            };
+            using var process = new Process { StartInfo = ProcessArguments.Create(fileName, arguments, redirect: true) };
             process.Start();
             var stdout = process.StandardOutput.ReadToEndAsync(cancellationToken);
             var stderr = process.StandardError.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken);
-            var output = (await stdout) + (await stderr);
-            return new ProcessResult(process.ExitCode, output);
+            try
+            {
+                await process.WaitForExitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                TryKill(process);
+                throw;
+            }
+
+            return new KioskProcessResult(process.ExitCode, await stdout, await stderr);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            logger.LogWarning(ex, "Kiosk {File} failed to start.", file);
-            return new ProcessResult(1, ex.Message);
+            logger?.LogWarning(ex, "Kiosk {File} failed to start.", fileName);
+            return new KioskProcessResult(1, "", ex.Message);
         }
     }
 
-    private static string Quote(string value) => "'" + value.Replace("'", "'\\''") + "'";
-
-    private readonly record struct ProcessResult(int ExitCode, string Output);
+    private static void TryKill(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+        }
+    }
 }
 
 public sealed class SystemdUpdateHelper(IOptions<UpdatesOptions> options, ILogger<SystemdUpdateHelper> logger) : IUpdateHelper
@@ -156,10 +237,10 @@ public sealed class SystemdUpdateHelper(IOptions<UpdatesOptions> options, ILogge
         }
 
         var unit = options.Value.HelperUnitPrefix + jobId + ".service";
-        var started = await RunAsync("systemctl", "start --no-block " + unit, cancellationToken);
+        var started = await RunAsync("systemctl", ["start", "--no-block", unit], cancellationToken);
         if (started != 0)
         {
-            started = await RunAsync("sudo", "-n /usr/bin/systemctl start --no-block " + unit, cancellationToken);
+            started = await RunAsync("sudo", ["-n", "/usr/bin/systemctl", "start", "--no-block", unit], cancellationToken);
         }
 
         if (started != 0)
@@ -176,11 +257,15 @@ public sealed class SystemdUpdateHelper(IOptions<UpdatesOptions> options, ILogge
         }
 
         var script = options.Value.TimersUpdateScript;
-        var args = "--tag " + tag + (force ? " --force" : "");
+        var args = force ? new[] { "--tag", tag, "--force" } : ["--tag", tag];
         var code = await RunAsync(script, args, cancellationToken);
         if (code != 0)
         {
-            code = await RunAsync("sudo", "-n " + script + " " + args, cancellationToken);
+            var sudoArgs = new string[args.Length + 2];
+            sudoArgs[0] = "-n";
+            sudoArgs[1] = script;
+            args.CopyTo(sudoArgs, 2);
+            code = await RunAsync("sudo", sudoArgs, cancellationToken);
         }
 
         if (code != 0)
@@ -189,23 +274,42 @@ public sealed class SystemdUpdateHelper(IOptions<UpdatesOptions> options, ILogge
         }
     }
 
-    private async Task<int> RunAsync(string file, string args, CancellationToken cancellationToken)
+    internal static IReadOnlyList<string> BuildSystemctlStartArguments(string unit)
+        => ["start", "--no-block", unit];
+
+    internal static IReadOnlyList<string> BuildTimersUpdateArguments(string tag, bool force)
+        => force ? ["--tag", tag, "--force"] : ["--tag", tag];
+
+    private async Task<int> RunAsync(string file, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
         try
         {
-            using var process = new Process
-            {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = file,
-                    Arguments = args,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false
-                }
-            };
+            using var process = new Process { StartInfo = ProcessArguments.Create(file, arguments, redirect: true) };
             process.Start();
-            await process.WaitForExitAsync(cancellationToken);
+            var stdout = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var stderr = process.StandardError.ReadToEndAsync(cancellationToken);
+            try
+            {
+                await process.WaitForExitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                try
+                {
+                    if (!process.HasExited)
+                    {
+                        process.Kill(entireProcessTree: true);
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                }
+
+                throw;
+            }
+
+            _ = await stdout;
+            _ = await stderr;
             return process.ExitCode;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
@@ -213,6 +317,26 @@ public sealed class SystemdUpdateHelper(IOptions<UpdatesOptions> options, ILogge
             logger.LogWarning(ex, "Helper command {File} failed to start.", file);
             return 1;
         }
+    }
+}
+
+internal static class ProcessArguments
+{
+    public static ProcessStartInfo Create(string fileName, IReadOnlyList<string> arguments, bool redirect)
+    {
+        var start = new ProcessStartInfo
+        {
+            FileName = fileName,
+            RedirectStandardOutput = redirect,
+            RedirectStandardError = redirect,
+            UseShellExecute = false
+        };
+        foreach (var argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        return start;
     }
 }
 
