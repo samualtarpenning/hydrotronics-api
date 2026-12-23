@@ -36,6 +36,7 @@ public sealed partial class GrowService(
     ServiceHealthTracker services,
     GrowSync gate,
     LoopCadence cadence,
+    RelayCommandBackoff relayBackoff,
     LiveReadingStore liveReadings,
     TimeProvider time,
     IClockTrust clocks,
@@ -346,8 +347,18 @@ public sealed partial class GrowService(
         };
         db.Overrides.Add(created);
         await db.SaveChangesAsync(cancellationToken);
-        await EvaluateControlAsync(false, actuatorId, cancellationToken);
-        await PublishTimersAsync(cancellationToken);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(DeviceHttpClients.OverrideBudget);
+        try
+        {
+            await EvaluateControlAsync(false, actuatorId, budget.Token);
+            await PublishTimersAsync(budget.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new BadGatewayException($"Could not command {actuator.Name}: Relay command timed out.");
+        }
+
         await ThrowIfRelayCommandFailedAsync(actuator, now, cancellationToken);
         return MapOverride(created, actuator.Name, now);
     }

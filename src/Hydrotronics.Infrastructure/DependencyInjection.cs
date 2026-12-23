@@ -13,9 +13,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
-using Polly;
 
 namespace Hydrotronics.Infrastructure;
 
@@ -42,6 +40,7 @@ public static class DependencyInjection
         services.AddSingleton<GrowSync>();
         services.AddSingleton<LoopCadence>();
         services.AddSingleton<LiveReadingStore>();
+        services.AddSingleton<RelayCommandBackoff>();
         services.AddSingleton<HostMetricsState>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ProcessBoot>();
@@ -74,20 +73,7 @@ public static class DependencyInjection
         else
         {
             services.AddHttpClient<IDeviceGateway, Esp8266Client>(client => client.Timeout = Timeout.InfiniteTimeSpan)
-                .AddStandardResilienceHandler(options =>
-                {
-                    var attempt = TimeSpan.FromSeconds(Math.Clamp(hydro.HttpTimeoutSeconds, 1, 10));
-                    options.AttemptTimeout.Timeout = attempt;
-                    options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(20);
-                    options.Retry.MaxRetryAttempts = 2;
-                    options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(30);
-                    // An empty 500 from GET /api/status is how Samual's board says the route
-                    // is not implemented. Retrying it on every poll treats a missing route as
-                    // a down board and can open the shared circuit, which then blocks /getdata.
-                    // 500 and 501 on other paths, including relay commands, stay transient.
-                    options.Retry.ShouldHandle = args => new ValueTask<bool>(IsDeviceTransportFailure(args.Outcome, args.Context));
-                    options.CircuitBreaker.ShouldHandle = args => new ValueTask<bool>(IsDeviceTransportFailure(args.Outcome, args.Context));
-                });
+                .AddStandardResilienceHandler(options => DeviceHttpClients.ConfigureResilience(options, hydro));
         }
 
         services.AddHttpClient<FlaskHostMetricsClient>(client =>
@@ -121,17 +107,6 @@ public static class DependencyInjection
         }
 
         return handler;
-    }
-
-    private static bool IsDeviceTransportFailure(Outcome<HttpResponseMessage> outcome, ResilienceContext context)
-    {
-        if (outcome.Result?.StatusCode is HttpStatusCode.InternalServerError or HttpStatusCode.NotImplemented
-            && context.GetRequestMessage()?.RequestUri?.AbsolutePath == "/api/status")
-        {
-            return false;
-        }
-
-        return HttpClientResiliencePredicates.IsTransient(outcome);
     }
 }
 

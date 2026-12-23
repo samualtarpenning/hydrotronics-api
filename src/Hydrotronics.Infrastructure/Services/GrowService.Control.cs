@@ -11,6 +11,7 @@ using Hydrotronics.Application.Restart;
 using Hydrotronics.Application.Stages;
 using Hydrotronics.Application.Text;
 using Hydrotronics.Domain;
+using Hydrotronics.Infrastructure.Devices;
 using Hydrotronics.Infrastructure.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -622,10 +623,21 @@ public sealed partial class GrowService
                 };
                 var reason = plan.Reason;
                 var duration = desired ? Duration(decision, actuator, snapshot, now) : null;
+                if (relayBackoff.ShouldSkip(actuator.Id, desired, now, force))
+                {
+                    continue;
+                }
+
                 RelayCommandResult result;
                 try
                 {
-                    result = await gateway.SetRelayAsync(new DeviceEndpoint(device.Id, device.Role, device.Host, device.DeviceKey), actuator.RelayIndex, desired, duration, cancellationToken);
+                    using var commandTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    commandTimeout.CancelAfter(DeviceHttpClients.TotalTimeout);
+                    result = await gateway.SetRelayAsync(new DeviceEndpoint(device.Id, device.Role, device.Host, device.DeviceKey), actuator.RelayIndex, desired, duration, commandTimeout.Token);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    result = new RelayCommandResult(false, desired, "Relay command timed out.");
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -647,6 +659,11 @@ public sealed partial class GrowService
                     Error = result.Error,
                     DurationSeconds = duration
                 });
+                if (result.Success)
+                {
+                    relayBackoff.RecordSuccess(actuator.Id);
+                }
+
                 if (result.Success || device.Status == DeviceStatus.Offline)
                 {
                     if (actuator.IsOn != desired)
@@ -676,6 +693,11 @@ public sealed partial class GrowService
                 }
                 else
                 {
+                    if (relayBackoff.RecordFailure(actuator.Id, desired, now))
+                    {
+                        logger.LogWarning("Could not command {Actuator} on {Device}: {Error}", actuator.Name, device.Name, result.Error);
+                    }
+
                     await RaiseAlertAsync($"actuator:{actuator.Id}:command", AlertSeverity.Warning, AlertCategory.Actuator, $"Could not command {actuator.Name}: {result.Error}", null, null, device.Id, now, cancellationToken);
                 }
 
