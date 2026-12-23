@@ -65,6 +65,7 @@ public sealed class KioskStatus
 {
     public bool Online { get; set; }
     public string? InstalledSha256 { get; set; }
+    public string? ReleaseVersion { get; set; }
     public string? Commit { get; set; }
 }
 

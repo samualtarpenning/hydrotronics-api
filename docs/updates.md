@@ -55,6 +55,7 @@ Job files live in `/var/lib/hydrotronics/updates/jobs/<id>.json`. Settings live 
    command="/usr/local/bin/hydrotronics-kiosk-ssh-command",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAA... hydro-kiosk
    ```
    The wrapper accepts the SHA probe even when `/opt/hydroponics/.installed-sha256` is missing, and it accepts legacy `scp -t` uploads into `/home/samual/incoming`. The API calls `scp -O` so OpenSSH 10 uses the SCP protocol instead of SFTP.
+   The `version` command prints `version=<semver>` from `.release-version` when that file exists, plus `sha256=<hex>` from `.installed-sha256`. Until the kiosk has the updated wrapper, the API falls back to the legacy SHA probe and shows a 7-character hash instead of the full digest.
 
 The API starts `hydrotronics-updater@<jobId>.service` through polkit (`deploy/49-hydrotronics-updater.rules`). The sudoers fallback is `deploy/hydrotronics-updater.sudoers`. The helper runs `/usr/local/bin/hydrotronics-update --tag <tag>` outside the API cgroup. `hydrotronics-update` already waits for `/health` before exiting 0, so the restarted API treats `helperExitCode: 0` as success and does not wait on a second `health-check` stage. Existing Pi helpers may still write `stage: "health-check"` with `helperExitCode: 0`; recovery accepts that combination, and if the helper has not written its exit code yet the API watches the job file until it appears.
 
@@ -66,7 +67,9 @@ The kiosk cannot reach GitHub on the AP. The server pushes the cached tarball an
 hydroponics-ui-update --source /home/samual/incoming/hydroponics-ui-linux-arm64.tar.gz --sha256 <hex>
 ```
 
-`--source` must install from that local file and skip every GitHub call. `--sha256` is the expected hex digest. Until the kiosk repo adds those flags, a kiosk install fails after the push.
+`--source` must install from that local file and skip every GitHub call. `--sha256` is the expected hex digest. Until the kiosk repo adds those flags, a kiosk install fails after the push. The API does not pass extra flags such as `--version`; a semver `.release-version` file is bundled in the kiosk tarball and extracted by the existing updater.
+
+Kiosk `availableVersion` comes from GitHub's latest non-prerelease release (`v1.0.0` and later). If that endpoint is missing, the API falls back to the legacy `latest` tag. `currentVersion` is the installed `.release-version` when present, otherwise a 7-character SHA-256 prefix. The kiosk is up to date when the installed SHA-256 matches the release asset, or when both versions are semver and the installed version is at least the available version.
 
 ## What is real vs stubbed
 

@@ -7,7 +7,8 @@ set -euo pipefail
 
 orig="${SSH_ORIGINAL_COMMAND:-}"
 incoming="/home/samual/incoming"
-sha_file="${HYDRO_KIOSK_SHA_FILE:-/opt/hydroponics/.installed-sha256}"
+sha_file="${HYDRO_KIOSK_SHA_FILE:-}"
+version_file="${HYDRO_KIOSK_VERSION_FILE:-}"
 
 reject() {
   echo "${1:-rejected command}" >&2
@@ -33,10 +34,60 @@ strip_optional_quotes() {
   printf '%s' "${value}"
 }
 
-read_installed_sha() {
-  if [[ -f "${sha_file}" ]]; then
-    cat "${sha_file}"
+first_existing_file() {
+  local candidate
+  for candidate in "$@"; do
+    [[ -n "${candidate}" && -f "${candidate}" ]] || continue
+    printf '%s' "${candidate}"
+    return 0
+  done
+  return 1
+}
+
+resolve_sha_file() {
+  if [[ -n "${sha_file}" ]]; then
+    printf '%s' "${sha_file}"
+    return 0
   fi
+
+  first_existing_file \
+    /opt/hydroponics/.installed-sha256 \
+    /opt/hydroponics-ui/.installed-sha256
+}
+
+resolve_version_file() {
+  if [[ -n "${version_file}" ]]; then
+    printf '%s' "${version_file}"
+    return 0
+  fi
+
+  first_existing_file \
+    /opt/hydroponics/.release-version \
+    /opt/hydroponics-ui/.release-version
+}
+
+read_installed_sha() {
+  local file
+  file="$(resolve_sha_file || true)"
+  if [[ -n "${file}" && -f "${file}" ]]; then
+    cat "${file}"
+  fi
+}
+
+read_release_version() {
+  local file
+  file="$(resolve_version_file || true)"
+  if [[ -n "${file}" && -f "${file}" ]]; then
+    awk 'NF { print $1; exit }' "${file}"
+  fi
+}
+
+print_kiosk_version() {
+  local version sha
+  version="$(read_release_version || true)"
+  sha="$(read_installed_sha | awk 'NF { print tolower($1); exit }' || true)"
+  printf 'version=%s\n' "${version}"
+  printf 'sha256=%s\n' "${sha}"
 }
 
 accept_legacy_scp() {
@@ -73,6 +124,9 @@ accept_legacy_scp() {
 }
 
 case "${orig}" in
+  version)
+    print_kiosk_version
+    ;;
   "cat /opt/hydroponics/.installed-sha256")
     read_installed_sha
     ;;

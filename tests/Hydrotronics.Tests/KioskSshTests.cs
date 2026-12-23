@@ -11,7 +11,7 @@ public class KioskSshArgumentTests
     public void SshAndScpArgumentsPassPathsVerbatimWithoutSingleQuotes()
     {
         var options = SampleOptions();
-        var ssh = SshKioskClient.BuildSshArguments(options, SshKioskClient.InstalledShaCommand);
+        var ssh = SshKioskClient.BuildSshArguments(options, SshKioskClient.VersionCommand);
         var scp = SshKioskClient.BuildScpArguments(
             options,
             "/var/lib/hydrotronics/updates/cache/hydroponics-ui-linux-arm64.tar.gz",
@@ -23,7 +23,7 @@ public class KioskSshArgumentTests
         Assert.DoesNotContain("'" + options.KioskSshKeyPath + "'", ssh);
         Assert.Contains("UserKnownHostsFile=" + options.KioskKnownHostsPath, ssh);
         Assert.Contains("ConnectTimeout=10", ssh);
-        Assert.Equal(SshKioskClient.InstalledShaCommand, ssh[^1]);
+        Assert.Equal(SshKioskClient.VersionCommand, ssh[^1]);
         Assert.Equal("-O", scp[0]);
         Assert.Contains(options.KioskSshKeyPath, scp);
         Assert.Contains("ConnectTimeout=10", scp);
@@ -66,9 +66,9 @@ public class KioskSshProbeTests
             Handler = (_, arguments) =>
             {
                 var command = arguments[^1];
-                if (command == SshKioskClient.InstalledShaCommand)
+                if (command == SshKioskClient.VersionCommand)
                 {
-                    return new KioskProcessResult(0, "", "");
+                    return new KioskProcessResult(0, "version=\nsha256=\n", "");
                 }
 
                 return new KioskProcessResult(0, "", "");
@@ -80,6 +80,7 @@ public class KioskSshProbeTests
 
         Assert.True(status.Online);
         Assert.Null(status.InstalledSha256);
+        Assert.Null(status.ReleaseVersion);
         Assert.Null(status.Commit);
         Assert.All(runner.Calls, call =>
         {
@@ -95,16 +96,58 @@ public class KioskSshProbeTests
         const string sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         var runner = new ScriptedRunner
         {
-            Handler = (_, arguments) => arguments[^1] == SshKioskClient.InstalledShaCommand
-                ? new KioskProcessResult(0, sha + "\n", "")
-                : new KioskProcessResult(0, "abc1234\n", "")
+            Handler = (_, arguments) => arguments[^1] == SshKioskClient.VersionCommand
+                ? new KioskProcessResult(0, "version=\nsha256=" + sha + "\n", "")
+                : new KioskProcessResult(1, "", "rejected command")
         };
 
         var status = await CreateClient(runner).ProbeAsync(CancellationToken.None);
 
         Assert.True(status.Online);
         Assert.Equal(sha, status.InstalledSha256);
-        Assert.Equal("abc1234", status.Commit);
+        Assert.Null(status.ReleaseVersion);
+        Assert.Equal("aaaaaaa", Hydrotronics.Application.Updates.UpdateVersions.DisplayKioskVersion(status.ReleaseVersion, status.InstalledSha256));
+    }
+
+    [Fact]
+    public async Task SemverProbeOutputKeepsTheFullShaAndReleaseVersion()
+    {
+        const string sha = "0685331d33356d71dc154100fa2588ffcc05873c0d111c4b9a8e52d6e0f36a42";
+        var runner = new ScriptedRunner
+        {
+            Handler = (_, arguments) => arguments[^1] == SshKioskClient.VersionCommand
+                ? new KioskProcessResult(0, "version=v1.0.0\nsha256=" + sha + "\n", "")
+                : new KioskProcessResult(1, "", "rejected command")
+        };
+
+        var status = await CreateClient(runner).ProbeAsync(CancellationToken.None);
+
+        Assert.True(status.Online);
+        Assert.Equal("v1.0.0", status.ReleaseVersion);
+        Assert.Equal(sha, status.InstalledSha256);
+        Assert.Equal("v1.0.0", Hydrotronics.Application.Updates.UpdateVersions.DisplayKioskVersion(status.ReleaseVersion, status.InstalledSha256));
+        Assert.Single(runner.Calls);
+    }
+
+    [Fact]
+    public async Task LegacyShaOnlyProbeFallsBackAndKeepsTheFullHash()
+    {
+        const string sha = "0685331d33356d71dc154100fa2588ffcc05873c0d111c4b9a8e52d6e0f36a42";
+        var runner = new ScriptedRunner
+        {
+            Handler = (_, arguments) => arguments[^1] == SshKioskClient.VersionCommand
+                ? new KioskProcessResult(1, "", "rejected command")
+                : new KioskProcessResult(0, sha + "\n", "")
+        };
+
+        var status = await CreateClient(runner).ProbeAsync(CancellationToken.None);
+
+        Assert.True(status.Online);
+        Assert.Null(status.ReleaseVersion);
+        Assert.Equal(sha, status.InstalledSha256);
+        Assert.Equal("0685331", Hydrotronics.Application.Updates.UpdateVersions.DisplayKioskVersion(status.ReleaseVersion, status.InstalledSha256));
+        Assert.Equal(2, runner.Calls.Count);
+        Assert.Equal(SshKioskClient.InstalledShaCommand, runner.Calls[1].Arguments[^1]);
     }
 
     [Fact]
@@ -155,6 +198,11 @@ public class KioskSshProbeTests
         Assert.DoesNotContain(scp.Arguments, argument => argument.StartsWith('\'') || argument.EndsWith('\''));
         Assert.Contains("/var/lib/hydrotronics/.ssh/kiosk_ed25519", scp.Arguments);
         Assert.Contains("ConnectTimeout=10", scp.Arguments);
+        var install = Assert.Single(runner.Calls, call => call.FileName == "ssh" && call.Arguments[^1].StartsWith("hydroponics-ui-update ", StringComparison.Ordinal));
+        Assert.Equal(
+            "hydroponics-ui-update --source /home/samual/incoming/hydroponics-ui-linux-arm64.tar.gz --sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            install.Arguments[^1]);
+        Assert.DoesNotContain("--version", install.Arguments[^1], StringComparison.Ordinal);
     }
 
     private static SshKioskClient CreateClient(ScriptedRunner runner)
@@ -185,6 +233,33 @@ public class KioskSshCommandScriptTests
         var result = env.Run("cat /opt/hydroponics/.installed-sha256");
         Assert.Equal(0, result.Code);
         Assert.Equal("", result.Stdout.Trim());
+    }
+
+    [Fact]
+    public void VersionCommandPrintsSemverAndShaWhenBothMarkersExist()
+    {
+        using var env = new ScriptEnv();
+        const string sha = "0685331d33356d71dc154100fa2588ffcc05873c0d111c4b9a8e52d6e0f36a42";
+        File.WriteAllText(env.ShaFile, sha + "\n");
+        File.WriteAllText(env.VersionFile, "v1.0.0\n");
+
+        var result = env.Run("version");
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal("version=v1.0.0\nsha256=" + sha, result.Stdout.Trim());
+    }
+
+    [Fact]
+    public void VersionCommandPrintsShaWhenReleaseVersionIsMissing()
+    {
+        using var env = new ScriptEnv();
+        const string sha = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+        File.WriteAllText(env.ShaFile, sha + "\n");
+
+        var result = env.Run("version");
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal("version=\nsha256=" + sha, result.Stdout.Trim());
     }
 
     [Fact]
@@ -235,6 +310,7 @@ public class KioskSshCommandScriptTests
     {
         public string Directory { get; } = Path.Combine(Path.GetTempPath(), $"hydro-kiosk-ssh-{Guid.NewGuid():N}");
         public string ShaFile => Path.Combine(Directory, ".installed-sha256");
+        public string VersionFile => Path.Combine(Directory, ".release-version");
         public string ScpLog => Path.Combine(Directory, "scp.log");
         private string Bin => Path.Combine(Directory, "bin");
 
@@ -268,6 +344,7 @@ public class KioskSshCommandScriptTests
             start.ArgumentList.Add(Path.Combine(RepoRoot(), "deploy/kiosk-ssh-command.sh"));
             start.Environment["SSH_ORIGINAL_COMMAND"] = command;
             start.Environment["HYDRO_KIOSK_SHA_FILE"] = ShaFile;
+            start.Environment["HYDRO_KIOSK_VERSION_FILE"] = VersionFile;
             start.Environment["HYDRO_KIOSK_SCP_LOG"] = ScpLog;
             start.Environment["PATH"] = Bin + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
 

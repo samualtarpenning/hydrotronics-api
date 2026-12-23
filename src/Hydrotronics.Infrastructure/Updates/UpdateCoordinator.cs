@@ -517,14 +517,15 @@ public sealed class UpdateCoordinator
 
     private async Task CheckKioskReleaseAsync(InventoryCache cache, CancellationToken cancellationToken)
     {
-        var release = await _github.GetByTagAsync(_options.Value.KioskRepo, "latest", cancellationToken)
-            ?? await _github.GetLatestAsync(_options.Value.KioskRepo, cancellationToken);
+        var release = await FetchKioskReleaseAsync(_github, _options.Value.KioskRepo, cancellationToken);
         if (release is null)
         {
             return;
         }
 
         cache.Kiosk = await ToCachedAsync(UpdateTargets.Kiosk, release, "hydroponics-ui-linux-arm64.tar.gz", cancellationToken);
+        string? infoVersion = null;
+        string? infoCommit = null;
         var infoAsset = release.Assets.FirstOrDefault(item => item.Name == "release-info.json");
         if (infoAsset is not null)
         {
@@ -534,7 +535,7 @@ public sealed class UpdateCoordinator
                 using var document = JsonDocument.Parse(json);
                 if (document.RootElement.TryGetProperty("commit", out var commit))
                 {
-                    cache.Kiosk.AvailableVersion = UpdateVersions.ShortCommit(commit.GetString());
+                    infoCommit = commit.GetString();
                 }
 
                 if (document.RootElement.TryGetProperty("sha256", out var sha) && sha.GetString() is string shaText)
@@ -545,7 +546,7 @@ public sealed class UpdateCoordinator
                 if (document.RootElement.TryGetProperty("version", out var version) && version.GetString() is string versionText
                     && !string.IsNullOrWhiteSpace(versionText))
                 {
-                    cache.Kiosk.AvailableVersion = versionText.Trim();
+                    infoVersion = versionText.Trim();
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException)
@@ -553,6 +554,22 @@ public sealed class UpdateCoordinator
                 _logger.LogWarning(ex, "Kiosk release-info.json could not be read.");
             }
         }
+
+        cache.Kiosk.AvailableVersion = UpdateVersions.ResolveKioskAvailableVersion(release.Tag, infoVersion, infoCommit);
+    }
+
+    internal static async Task<GitHubRelease?> FetchKioskReleaseAsync(
+        IGitHubReleaseClient github,
+        string repo,
+        CancellationToken cancellationToken)
+    {
+        var latest = await github.GetLatestAsync(repo, cancellationToken);
+        if (latest is not null)
+        {
+            return latest;
+        }
+
+        return await github.GetByTagAsync(repo, "latest", cancellationToken);
     }
 
     private async Task<CachedReleaseInfo> ToCachedAsync(string target, GitHubRelease release, string assetName, CancellationToken cancellationToken)
@@ -730,14 +747,15 @@ public sealed class UpdateCoordinator
     private UpdateTargetDto BuildKiosk(KioskStatus kiosk, InventoryCache cache, UpdateSafetySnapshot safety, bool outsideWindow, UpdateSettingsDto settings)
     {
         _ = safety;
-        var current = !string.IsNullOrWhiteSpace(kiosk.Commit)
-            ? UpdateVersions.ShortCommit(kiosk.Commit)
-            : kiosk.InstalledSha256;
+        var current = UpdateVersions.DisplayKioskVersion(kiosk.ReleaseVersion, kiosk.InstalledSha256);
         var available = cache.Kiosk?.AvailableVersion;
-        var shaDiffers = !string.IsNullOrWhiteSpace(cache.Kiosk?.Sha256)
-            && (string.IsNullOrWhiteSpace(kiosk.InstalledSha256)
-                || !string.Equals(cache.Kiosk.Sha256, kiosk.InstalledSha256, StringComparison.OrdinalIgnoreCase));
-        var newer = shaDiffers || (!string.IsNullOrWhiteSpace(available) && !string.Equals(available, current, StringComparison.OrdinalIgnoreCase));
+        if (UpdateVersions.IsSha256(available))
+        {
+            available = UpdateVersions.ShortCommit(available);
+        }
+
+        var upToDate = UpdateVersions.KioskIsUpToDate(kiosk.InstalledSha256, cache.Kiosk?.Sha256, current, available);
+        var newer = cache.Kiosk is not null && !upToDate;
         var state = cache.Kiosk is null ? "unknown" : newer ? "available" : "up-to-date";
         string? blocked = null;
         if (!kiosk.Online)
