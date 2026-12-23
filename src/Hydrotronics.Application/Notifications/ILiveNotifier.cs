@@ -9,6 +9,8 @@ public interface ILiveNotifier
     Task DeviceAsync(DeviceDto device, CancellationToken cancellationToken);
     Task AlertAsync(AlertDto alert, CancellationToken cancellationToken);
     Task TimersAsync(IReadOnlyList<TimerDto> timers, CancellationToken cancellationToken);
+    Task TimersUpdatedAsync(IReadOnlyList<TimerDto> timers, long rulesVersion, IReadOnlyList<Guid> changedRuleIds, CancellationToken cancellationToken)
+        => TimersAsync(timers, cancellationToken);
     Task SystemStatusAsync(SystemStatusDto status, CancellationToken cancellationToken);
     Task TimeAsync(SystemTimeDto time, CancellationToken cancellationToken);
     Task LatchesAsync(IReadOnlyList<SafetyLatchDto> latches, CancellationToken cancellationToken);

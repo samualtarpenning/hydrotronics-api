@@ -120,15 +120,16 @@ The development frontend key is `dev-frontend-key`.
 | --- | --- | --- |
 | GET | `/api/v2/timers/rules?deviceKind=&actuatorId=` | List granular rules for `lights`, `pump`, `fan`, and `exhaust` |
 | GET | `/api/v2/timers/rules/{id}` | One rule |
-| POST | `/api/v2/timers/rules` | Create a rule. 409 when an enabled rule overlaps another enabled rule on the same device |
+| POST | `/api/v2/timers/rules` | Create a rule. 409 when an enabled rule overlaps another enabled rule on the same device. The body includes `conflictingRuleIds` |
+| POST | `/api/v2/timers/rules/batch` | Atomic create of up to 100 rules. `replaceExisting` is `none`, `all`, `devices`, or `devicesAndDays`. `dryRun` skips the write |
 | PUT | `/api/v2/timers/rules/{id}` | Replace a rule |
 | PATCH | `/api/v2/timers/rules/{id}/enabled` | `{ "enabled": true\|false }` |
 | DELETE | `/api/v2/timers/rules/{id}` | Delete a rule |
-| GET | `/api/v2/timers/preview?date=YYYY-MM-DD&deviceKind=` | 24-hour winning intervals: `startTime`, `endTime`, `ruleId`, `ruleName`, `mode`, `desiredOn` |
+| GET | `/api/v2/timers/preview?date=YYYY-MM-DD&deviceKind=` | 24-hour winning `intervals` plus full-day `segments` (`startSecond`, `endSecond`, `on`, `source`) |
 | GET | `/api/v2/timers/evaluate?atUtc=` | Desired state per device at one UTC instant. Higher `priority` wins |
 | GET | `/api/v2/settings` | Unified snapshot: `camera`, `airQuality`, `timers`, `network`, `general` |
 | PUT | `/api/v2/settings/{section}` | Partial section update with validation and `updatedAtUtc` |
 
-A Window rule uses `startTime`, `endTime`, and `desiredOn`. Overnight windows such as `20:00:00`–`06:00:00` stay active after midnight on the following civil day. An Interval rule uses `onSeconds` and `offSeconds` of at least 1, optional `windowStart`/`windowEnd`, and `followPhotoperiod`. `daysOfWeek` is an array of English day names, or omitted for every day. An empty array is 400.
+A Window rule uses `startTime`, `endTime`, and `desiredOn`. Overnight windows such as `20:00:00`–`06:00:00` stay active after midnight on the following civil day. An Interval rule uses `onSeconds` and `offSeconds` of at least 1, optional `windowStart`/`windowEnd`, and `followPhotoperiod`. `daysOfWeek` accepts full names, 3-letter abbreviations, and ISO numbers, or is omitted for every day. An empty array is 400. Responses keep full English day names. Request and response examples are in [timers-api.md](timers-api.md). When `TimersService:BaseUrl` is empty, v2 rules drive the relays: safety interlocks, then manual override, then v2 rules, then legacy schedules and automation.
 
 Settings defaults: camera `captureTimes` `["08:00","18:00"]`, `retentionDays` 14; air quality `smoothingWindowMinutes` 5, `baselineHours` 24, `enterAbovePct` 10, `exitAbovePct` 7, `holdSeconds` 180; timers `timezone` `America/Chicago`, `defaultPumpMaxRunSeconds` 900; network `localSsid` `hydrotronics`, `updateChannel` `github-releases`; general `siteName` `Hydrotronics`. Do not put credentials in `localStreamUrl`.

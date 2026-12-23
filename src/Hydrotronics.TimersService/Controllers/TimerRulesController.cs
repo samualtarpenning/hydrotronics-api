@@ -22,6 +22,10 @@ public sealed class TimerRulesController(TimerRulesService rules) : ControllerBa
         return Created($"/api/v2/timers/rules/{created.Id}", created);
     }
 
+    [HttpPost("rules/batch")]
+    public Task<TimerRuleBatchResultDto> Batch(TimerRuleBatchRequest request, CancellationToken cancellationToken)
+        => rules.BatchAsync(request, cancellationToken);
+
     [HttpPut("rules/{id:guid}")]
     public Task<TimerRuleDto> Update(Guid id, TimerRuleWriteRequest request, CancellationToken cancellationToken)
         => rules.UpdateAsync(id, request, cancellationToken);

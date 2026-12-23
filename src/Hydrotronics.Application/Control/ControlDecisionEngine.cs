@@ -6,6 +6,7 @@ namespace Hydrotronics.Application.Control;
 /// Precedence, highest first:
 /// safety interlock (including relay-node offline and max-run latch),
 /// manual override and one-shot timer (later issue time wins; a tie prefers the one-shot),
+/// v2 timer rules when any enabled v2 rule owns the actuator (no matching rule is off),
 /// daily schedule and cycle timer (an enabled schedule gates a cycle on the same actuator),
 /// automation rules (fail safe off when a required sensor is offline, stale, or faulted).
 /// An actuator with no owning layer holds its last state.
@@ -37,6 +38,11 @@ public static class ControlDecisionEngine
         if (TryManual(input, out var manual))
         {
             return new ActuatorDecision(input.Actuator.Id, manual.On, manual.Source, manual.Reason);
+        }
+
+        if (TryV2Timers(input, out var timers))
+        {
+            return new ActuatorDecision(input.Actuator.Id, timers.On, timers.Source, timers.Reason);
         }
 
         if (TryProgrammed(input, out var programmed))
@@ -135,6 +141,22 @@ public static class ControlDecisionEngine
         {
             best = next;
         }
+    }
+
+    private static bool TryV2Timers(ActuatorControlInput input, out (bool On, CommandSource Source, string Reason) choice)
+    {
+        var match = (input.V2Timers ?? []).FirstOrDefault(item => item.ActuatorId == input.Actuator.Id && item.Owns);
+        if (match is null)
+        {
+            choice = default;
+            return false;
+        }
+
+        var reason = match.RuleName is { Length: > 0 } name
+            ? $"v2 timer rule: {name}"
+            : "v2 timer rules own this actuator.";
+        choice = (match.DesiredOn, CommandSource.TimerRule, reason);
+        return true;
     }
 
     private static bool TryProgrammed(ActuatorControlInput input, out (bool On, CommandSource Source, string Reason) choice)

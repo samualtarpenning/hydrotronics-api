@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Hydrotronics.TimersService.Contracts;
 
 public sealed class TimerRuleDto
@@ -24,12 +26,14 @@ public sealed class TimerRuleDto
 
 public sealed class TimerRuleWriteRequest
 {
+    [JsonConverter(typeof(LenientNullableGuidConverter))]
     public Guid? ActuatorId { get; set; }
     public string DeviceKind { get; set; } = "";
     public string Name { get; set; } = "";
     public bool Enabled { get; set; } = true;
     public int Priority { get; set; }
     public string Mode { get; set; } = "";
+    [JsonConverter(typeof(DaysOfWeekConverter))]
     public List<string>? DaysOfWeek { get; set; }
     public string? StartTime { get; set; }
     public string? EndTime { get; set; }
@@ -58,6 +62,32 @@ public sealed class TimerPreviewDeviceDto
     public string DeviceKind { get; set; } = "";
     public Guid ActuatorId { get; set; }
     public List<TimerPreviewIntervalDto> Intervals { get; set; } = [];
+    public List<TimerPreviewSegmentDto> Segments { get; set; } = [];
+}
+
+public sealed class TimerPreviewSegmentDto
+{
+    public int StartSecond { get; set; }
+    public int EndSecond { get; set; }
+    public bool On { get; set; }
+    public string Source { get; set; } = "";
+    public Guid? RuleId { get; set; }
+    public string? RuleName { get; set; }
+}
+
+public sealed class TimerRuleBatchRequest
+{
+    public List<TimerRuleWriteRequest> Rules { get; set; } = [];
+    public string ReplaceExisting { get; set; } = "none";
+    public bool DryRun { get; set; }
+}
+
+public sealed class TimerRuleBatchResultDto
+{
+    public List<TimerRuleDto> Created { get; set; } = [];
+    public List<TimerRuleDto> Updated { get; set; } = [];
+    public List<Guid> Deleted { get; set; } = [];
+    public bool DryRun { get; set; }
 }
 
 public sealed class TimerPreviewIntervalDto

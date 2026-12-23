@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Hydrotronics.TimersService.Auth;
-using Hydrotronics.TimersService.Exceptions;
 using Hydrotronics.TimersService.Hosting;
 using Hydrotronics.TimersService.Options;
 using Microsoft.AspNetCore.Diagnostics;
@@ -33,6 +32,7 @@ public class Program
                 Description = "Frontend API key for /api/v2 routes"
             });
             options.OperationFilter<TimersApiKeyOperationFilter>();
+            options.OperationFilter<TimersOpenApiOperationFilter>();
         });
 
         var app = builder.Build();
@@ -41,20 +41,16 @@ public class Program
         app.UseExceptionHandler(handler => handler.Run(async context =>
         {
             var error = context.Features.Get<IExceptionHandlerFeature>()?.Error;
-            var (status, title) = error switch
+            if (TimersExceptionHandling.IsTimersException(error))
             {
-                TimersNotFoundException => (StatusCodes.Status404NotFound, "Not found"),
-                TimersConflictException => (StatusCodes.Status409Conflict, "Conflict"),
-                TimersValidationException => (StatusCodes.Status400BadRequest, "Invalid request"),
-                _ => (StatusCodes.Status500InternalServerError, "Server error")
-            };
-            if (status == StatusCodes.Status500InternalServerError)
-            {
-                app.Logger.LogError(error, "Unhandled request error.");
+                await TimersExceptionHandling.WriteAsync(context, error!, app.Logger);
+                return;
             }
 
-            await Results.Problem(title: title, detail: status == 500 ? "The request failed." : error?.Message, statusCode: status).ExecuteAsync(context);
+            app.Logger.LogError(error, "Unhandled request error.");
+            await Results.Problem(title: "Server error", detail: "The request failed.", statusCode: StatusCodes.Status500InternalServerError).ExecuteAsync(context);
         }));
+        app.UseMiddleware<TimersExceptionMiddleware>();
         app.UseMiddleware<TimersApiKeyMiddleware>();
         if (app.Configuration.GetValue("Swagger:Enabled", true))
         {

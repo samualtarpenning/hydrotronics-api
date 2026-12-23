@@ -30,7 +30,7 @@ Each payload is the same JSON object as the REST DTO named here. Later events `L
 | `ActuatorStateChanged` | `Actuator` |
 | `DeviceStatusChanged` | `Device` |
 | `AlertRaised` | `Alert` |
-| `TimersUpdated` | `Timer[]` |
+| `TimersUpdated` | `Timer[]`. After a v2 rule write the server also sends a second argument `{ rulesVersion, changedRuleIds }` |
 | `SystemStatusUpdated` | The `GET /api/system/status` body |
 | `LatchesUpdated` | `Latch[]` |
 | `RestartRecorded` | One restart-log row |

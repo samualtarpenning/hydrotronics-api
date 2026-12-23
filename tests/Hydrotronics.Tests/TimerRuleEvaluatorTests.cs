@@ -91,6 +91,30 @@ public class TimerRuleEvaluatorTests
         Assert.Equal(3604, preview[1].EndSecond);
     }
 
+    [Theory]
+    [InlineData("Monday")]
+    [InlineData("mon")]
+    [InlineData("Mon")]
+    [InlineData("MON")]
+    [InlineData("1")]
+    public void DayNamesAcceptFullAbbreviationsAndIsoNumbers(string day)
+    {
+        var normalized = DayNames.Normalize([day]);
+        Assert.Equal(["Monday"], normalized);
+    }
+
+    [Fact]
+    public void PreviewSegmentsCoverTheFullDay()
+    {
+        var lights = Window("lights", "Photoperiod", "06:00:00", "08:00:00", desiredOn: true, priority: 1);
+        var segments = TimerRuleEvaluator.PreviewSegments([lights], DeviceKinds.Lights, new DateOnly(2026, 12, 22));
+        Assert.Equal(0, segments[0].StartSecond);
+        Assert.Equal(86400, segments[^1].EndSecond);
+        Assert.Equal(86400, segments.Sum(item => item.EndSecond - item.StartSecond));
+        Assert.Contains(segments, item => item.Source == "default" && !item.On);
+        Assert.Contains(segments, item => item.Source == "rule" && item.On && item.RuleId == lights.Id);
+    }
+
     [Fact]
     public void ValidatorRejectsInvalidTimesEmptyDaysAndShortPulses()
     {

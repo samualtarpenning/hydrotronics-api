@@ -25,6 +25,9 @@ public sealed class GuardingLiveNotifier(ILiveNotifier inner, ILogger logger) : 
     public Task TimersAsync(IReadOnlyList<TimerDto> timers, CancellationToken cancellationToken)
         => Guard(() => inner.TimersAsync(timers, cancellationToken), "TimersUpdated", cancellationToken);
 
+    public Task TimersUpdatedAsync(IReadOnlyList<TimerDto> timers, long rulesVersion, IReadOnlyList<Guid> changedRuleIds, CancellationToken cancellationToken)
+        => Guard(() => inner.TimersUpdatedAsync(timers, rulesVersion, changedRuleIds, cancellationToken), "TimersUpdated", cancellationToken);
+
     public Task SystemStatusAsync(SystemStatusDto status, CancellationToken cancellationToken)
         => Guard(() => inner.SystemStatusAsync(status, cancellationToken), "SystemStatusUpdated", cancellationToken);
 
