@@ -153,6 +153,66 @@ public static class TimerRuleEvaluator
         return Merge(raw);
     }
 
+    public static List<(int StartSecond, int EndSecond, bool On, string Source, Guid? RuleId, string? RuleName)> PreviewSegments(
+        IReadOnlyList<EvaluatedRule> rules,
+        string deviceKind,
+        DateOnly date,
+        IReadOnlyList<(int StartSecond, int EndSecond, bool On)>? overrides = null)
+    {
+        var intervals = PreviewDay(rules, deviceKind, date);
+        var raw = new List<(int StartSecond, int EndSecond, bool On, string Source, Guid? RuleId, string? RuleName)>();
+        var cursor = 0;
+        foreach (var interval in intervals)
+        {
+            if (interval.StartSecond > cursor)
+            {
+                raw.Add((cursor, interval.StartSecond, false, "default", null, null));
+            }
+
+            raw.Add((interval.StartSecond, interval.EndSecond, interval.Contribution.DesiredOn, "rule", interval.Contribution.RuleId, interval.Contribution.RuleName));
+            cursor = interval.EndSecond;
+        }
+
+        if (cursor < 86400)
+        {
+            raw.Add((cursor, 86400, false, "default", null, null));
+        }
+
+        if (overrides is { Count: > 0 })
+        {
+            raw = OverlayOverrides(raw, overrides);
+        }
+
+        return MergeSegments(raw);
+    }
+
+    public static int? RemainingPulseSeconds(EvaluatedRule rule, DateOnly date, TimeOnly time, Photoperiod photoperiod)
+    {
+        if (rule.Mode != TimerModes.Interval || rule.OnSeconds < 1 || rule.OffSeconds < 1)
+        {
+            return null;
+        }
+
+        if (!TryIntervalWindow(rule, date, time, photoperiod, out var windowStart, out var windowEnd, out var windowDate))
+        {
+            return null;
+        }
+
+        var elapsed = ElapsedSeconds(windowDate, windowStart, date, time);
+        var period = rule.OnSeconds + rule.OffSeconds;
+        var into = elapsed % period;
+        var remaining = into < rule.OnSeconds ? rule.OnSeconds - into : period - into;
+        if (windowEnd != TimeOnly.MinValue || windowStart != TimeOnly.MinValue)
+        {
+            var windowLength = windowEnd > windowStart
+                ? TimeMath.SecondsOfDay(windowEnd) - TimeMath.SecondsOfDay(windowStart)
+                : 86400 - TimeMath.SecondsOfDay(windowStart) + TimeMath.SecondsOfDay(windowEnd);
+            remaining = Math.Min(remaining, Math.Max(1, windowLength - elapsed));
+        }
+
+        return Math.Max(1, remaining);
+    }
+
     public static bool Overlaps(EvaluatedRule left, EvaluatedRule right)
     {
         if (left.DeviceKind != right.DeviceKind)
@@ -354,6 +414,80 @@ public static class TimerRuleEvaluator
                     && last.Contribution.Mode == item.Contribution.Mode)
                 {
                     merged[^1] = (last.StartSecond, item.EndSecond, last.Contribution);
+                    continue;
+                }
+            }
+
+            merged.Add(item);
+        }
+
+        return merged;
+    }
+
+    private static List<(int StartSecond, int EndSecond, bool On, string Source, Guid? RuleId, string? RuleName)> OverlayOverrides(
+        List<(int StartSecond, int EndSecond, bool On, string Source, Guid? RuleId, string? RuleName)> segments,
+        IReadOnlyList<(int StartSecond, int EndSecond, bool On)> overrides)
+    {
+        var result = segments;
+        foreach (var overlay in overrides)
+        {
+            var start = Math.Clamp(overlay.StartSecond, 0, 86400);
+            var end = Math.Clamp(overlay.EndSecond, 0, 86400);
+            if (end <= start)
+            {
+                continue;
+            }
+
+            var next = new List<(int StartSecond, int EndSecond, bool On, string Source, Guid? RuleId, string? RuleName)>();
+            foreach (var segment in result)
+            {
+                if (segment.EndSecond <= start || segment.StartSecond >= end)
+                {
+                    next.Add(segment);
+                    continue;
+                }
+
+                if (segment.StartSecond < start)
+                {
+                    next.Add((segment.StartSecond, start, segment.On, segment.Source, segment.RuleId, segment.RuleName));
+                }
+
+                var overlapStart = Math.Max(segment.StartSecond, start);
+                var overlapEnd = Math.Min(segment.EndSecond, end);
+                next.Add((overlapStart, overlapEnd, overlay.On, "override", null, null));
+
+                if (segment.EndSecond > end)
+                {
+                    next.Add((end, segment.EndSecond, segment.On, segment.Source, segment.RuleId, segment.RuleName));
+                }
+            }
+
+            result = next;
+        }
+
+        return result;
+    }
+
+    private static List<(int StartSecond, int EndSecond, bool On, string Source, Guid? RuleId, string? RuleName)> MergeSegments(
+        List<(int StartSecond, int EndSecond, bool On, string Source, Guid? RuleId, string? RuleName)> raw)
+    {
+        var merged = new List<(int StartSecond, int EndSecond, bool On, string Source, Guid? RuleId, string? RuleName)>();
+        foreach (var item in raw)
+        {
+            if (item.EndSecond <= item.StartSecond)
+            {
+                continue;
+            }
+
+            if (merged.Count > 0)
+            {
+                var last = merged[^1];
+                if (last.EndSecond == item.StartSecond
+                    && last.On == item.On
+                    && last.Source == item.Source
+                    && last.RuleId == item.RuleId)
+                {
+                    merged[^1] = (last.StartSecond, item.EndSecond, last.On, last.Source, last.RuleId, last.RuleName);
                     continue;
                 }
             }

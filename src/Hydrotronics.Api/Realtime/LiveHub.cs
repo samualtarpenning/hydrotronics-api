@@ -51,6 +51,21 @@ public sealed class SignalRLiveNotifier(IHubContext<LiveHub> hub, ILogger<Signal
     public Task TimersAsync(IReadOnlyList<TimerDto> timers, CancellationToken cancellationToken)
         => SendAsync("TimersUpdated", timers, cancellationToken);
 
+    public Task TimersUpdatedAsync(IReadOnlyList<TimerDto> timers, long rulesVersion, IReadOnlyList<Guid> changedRuleIds, CancellationToken cancellationToken)
+        => SendTimersUpdatedAsync(timers, rulesVersion, changedRuleIds, cancellationToken);
+
+    private async Task SendTimersUpdatedAsync(IReadOnlyList<TimerDto> timers, long rulesVersion, IReadOnlyList<Guid> changedRuleIds, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await hub.Clients.All.SendAsync("TimersUpdated", timers, new { rulesVersion, changedRuleIds }, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Live event {Event} was not delivered. Polling and later broadcasts continue.", "TimersUpdated");
+        }
+    }
+
     public Task SystemStatusAsync(SystemStatusDto status, CancellationToken cancellationToken)
         => SendAsync("SystemStatusUpdated", status, cancellationToken);
 

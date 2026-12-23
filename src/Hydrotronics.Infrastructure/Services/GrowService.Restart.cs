@@ -248,7 +248,8 @@ public sealed partial class GrowService
                     snapshot.Shots,
                     snapshot.Overrides,
                     snapshot.Rules,
-                    snapshot.Interlocks);
+                    snapshot.Interlocks,
+                    snapshot.V2Timers);
                 var decision = ControlDecisionEngine.Decide(input);
                 var latch = actuator.Kind == ActuatorKind.Pump ? await PumpLatchReasonAsync(actuator, cancellationToken) : null;
                 var plan = RestartRecovery.Plan(

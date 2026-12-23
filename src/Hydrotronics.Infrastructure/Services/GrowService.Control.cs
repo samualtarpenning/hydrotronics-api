@@ -91,6 +91,18 @@ public sealed partial class GrowService
         await EvaluateControlAsync(true, null, cancellationToken);
     }
 
+    public async Task EvaluateControlNowAsync(CancellationToken cancellationToken)
+    {
+        using var _ = await gate.LockAsync(cancellationToken);
+        await EvaluateControlAsync(false, null, cancellationToken);
+    }
+
+    public Task<bool> HasV2IntervalRulesAsync(CancellationToken cancellationToken)
+        => _v2Timers.HasEnabledIntervalRulesAsync(cancellationToken);
+
+    public async Task PublishTimersUpdatedAsync(CancellationToken cancellationToken)
+        => await PublishTimersAsync(cancellationToken);
+
     private async Task StepAsync(string name, DateTimeOffset now, Func<Task> action, CancellationToken cancellationToken)
     {
         try
@@ -582,7 +594,8 @@ public sealed partial class GrowService
                     snapshot.Shots,
                     snapshot.Overrides,
                     snapshot.Rules,
-                    snapshot.Interlocks);
+                    snapshot.Interlocks,
+                    snapshot.V2Timers);
                 var decision = ControlDecisionEngine.Decide(input);
                 if (decision.LatchMaxRun)
                 {
@@ -733,7 +746,8 @@ public sealed partial class GrowService
             snapshot.Shots,
             snapshot.Overrides,
             snapshot.Rules,
-            snapshot.Interlocks);
+            snapshot.Interlocks,
+            snapshot.V2Timers);
         var decision = ControlDecisionEngine.Decide(input);
         if (actuator.Kind == ActuatorKind.Pump && await PumpLatchReasonAsync(actuator, cancellationToken) is not null)
         {
@@ -927,7 +941,8 @@ public sealed partial class GrowService
             interlockSignals.Add(new InterlockSignal(interlock.Id, interlock.Name, interlock.Enabled, interlock.Priority, interlock.Kind, interlock.DeviceId, deviceOnline, interlock.TargetActuatorId, interlock.TargetActuatorKind, interlock.Metric, interlock.Operator, threshold, metricInstalled, sourceHealthy, metricValue, interlock.MaxRunSeconds));
         }
 
-        return new ControlSnapshot(now, local, isDay, devices, scheduleSignals, cycles.Select(cycle => ToCycleSignal(cycle, window, irrigations)).ToList(), shots.Select(shot => new OneShotSignal(shot.Id, shot.ActuatorId, shot.DesiredOn, shot.EndsAt, shot.CreatedAt, shot.CancelledAt, shot.Reason)).ToList(), overrides.Select(item => new ManualOverrideSignal(item.Id, item.ActuatorId, item.ForcedOn, item.ExpiresAt, item.CreatedAt, item.ClearedAt, item.Reason)).ToList(), ruleSignals, interlockSignals);
+        var v2 = await _v2Timers.EvaluateAsync(now, cancellationToken);
+        return new ControlSnapshot(now, local, isDay, devices, scheduleSignals, cycles.Select(cycle => ToCycleSignal(cycle, window, irrigations)).ToList(), shots.Select(shot => new OneShotSignal(shot.Id, shot.ActuatorId, shot.DesiredOn, shot.EndsAt, shot.CreatedAt, shot.CancelledAt, shot.Reason)).ToList(), overrides.Select(item => new ManualOverrideSignal(item.Id, item.ActuatorId, item.ForcedOn, item.ExpiresAt, item.CreatedAt, item.ClearedAt, item.Reason)).ToList(), ruleSignals, interlockSignals, v2);
     }
 
     private static DateTimeOffset? EngineExpires(Actuator actuator, ControlSnapshot snapshot, CommandSource source, DateTimeOffset now)
@@ -971,6 +986,14 @@ public sealed partial class GrowService
                 {
                     duration = remaining;
                 }
+            }
+        }
+        else if (decision.Source == CommandSource.TimerRule)
+        {
+            var timer = snapshot.V2Timers.FirstOrDefault(item => item.ActuatorId == actuator.Id);
+            if (timer?.RemainingSeconds is int remaining)
+            {
+                duration = remaining;
             }
         }
 
@@ -1609,7 +1632,8 @@ public sealed partial class GrowService
         List<OneShotSignal> Shots,
         List<ManualOverrideSignal> Overrides,
         List<RuleSignal> Rules,
-        List<InterlockSignal> Interlocks);
+        List<InterlockSignal> Interlocks,
+        IReadOnlyList<V2TimerSignal> V2Timers);
 
     private sealed record IngestResult(List<SensorReading> Changed);
 }

@@ -83,6 +83,7 @@ public static class DependencyInjection
         });
         services.AddSingleton<NativeHostMetricsCollector>();
         services.AddScoped<GrowService>();
+        services.AddSingleton<Hydrotronics.Application.Control.IV2TimerControlSource, Hydrotronics.Application.Control.NullV2TimerControlSource>();
         services.AddScoped<SystemStatusBuilder>();
         services.AddScoped<ISystemStatusSource>(sp => sp.GetRequiredService<SystemStatusBuilder>());
         services.AddSingleton<StatusPublisher>();

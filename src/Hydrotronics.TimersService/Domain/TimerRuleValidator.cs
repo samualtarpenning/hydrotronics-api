@@ -23,9 +23,9 @@ public static class TimerRuleValidator
             ? id
             : DeviceKinds.DefaultActuatorId(deviceKind);
 
-        if (IsSeededActuator(actuatorId) && DeviceKinds.FromActuatorId(actuatorId) != deviceKind)
+        if (TrySeededKind(actuatorId, out var mapped) && mapped != deviceKind)
         {
-            throw new TimersValidationException($"actuatorId maps to {DeviceKinds.FromActuatorId(actuatorId)}, which does not match deviceKind {deviceKind}.");
+            throw new TimersValidationException($"actuatorId maps to {mapped}, which does not match deviceKind {deviceKind}.");
         }
 
         var mode = TimerModes.Normalize(request.Mode);
@@ -109,19 +109,28 @@ public static class TimerRuleValidator
 
         var overlaps = existing
             .Where(rule => rule.Enabled && rule.Id != candidate.Id && TimerRuleEvaluator.Overlaps(candidate, rule))
-            .Select(rule => $"{rule.Name} ({rule.Id})")
             .ToList();
 
         if (overlaps.Count > 0)
         {
+            var labels = overlaps.Select(rule => $"{rule.Name} ({rule.Id})");
             throw new TimersConflictException(
-                $"Rule '{candidate.Name}' overlaps {overlaps.Count} existing rule(s) on {candidate.DeviceKind}: {string.Join(", ", overlaps)}.");
+                $"Rule '{candidate.Name}' overlaps {overlaps.Count} existing rule(s) on {candidate.DeviceKind}: {string.Join(", ", labels)}.",
+                overlaps.Select(rule => rule.Id).ToList());
         }
     }
 
-    private static bool IsSeededActuator(Guid id)
-        => id == DeviceKinds.LightsActuatorId
-            || id == DeviceKinds.PumpActuatorId
-            || id == DeviceKinds.FanActuatorId
-            || id == DeviceKinds.ExhaustActuatorId;
+    public static bool TrySeededKind(Guid id, out string deviceKind)
+    {
+        try
+        {
+            deviceKind = DeviceKinds.FromActuatorId(id);
+            return true;
+        }
+        catch (TimersValidationException)
+        {
+            deviceKind = "";
+            return false;
+        }
+    }
 }

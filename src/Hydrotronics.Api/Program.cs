@@ -51,6 +51,7 @@ builder.Services.AddSwaggerGen(options =>
         Description = "Device key for POST /api/devices/{id}/heartbeat and POST /api/devices/{id}/readings"
     });
     options.OperationFilter<ApiKeySecurityOperationFilter>();
+    options.OperationFilter<Hydrotronics.TimersService.Auth.TimersOpenApiOperationFilter>();
 });
 
 var app = builder.Build();
@@ -67,20 +68,28 @@ await using (var scope = app.Services.CreateAsyncScope())
     await DatabaseSeeder.SeedAsync(db, hydro, DateTimeOffset.UtcNow, CancellationToken.None);
     var repairLogger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Hydrotronics.DeviceDataRepair");
     await DeviceDataRepair.RepairAsync(db, repairLogger, DateTimeOffset.UtcNow, CancellationToken.None);
-    await scope.ServiceProvider.GetRequiredService<GrowService>().RehydrateAsync(CancellationToken.None);
 }
 await app.InitializeTimersBridgeAsync();
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    await scope.ServiceProvider.GetRequiredService<GrowService>().RehydrateAsync(CancellationToken.None);
+}
 
 app.UseExceptionHandler(handler => handler.Run(async context =>
 {
     var error = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+    if (TimersBridge.IsTimersException(error))
+    {
+        await Hydrotronics.TimersService.Hosting.TimersExceptionHandling.WriteAsync(context, error!, app.Logger);
+        return;
+    }
+
     var (status, title) = error switch
     {
         NotFoundException => (StatusCodes.Status404NotFound, "Not found"),
         ConflictException => (StatusCodes.Status409Conflict, "Conflict"),
         AppValidationException => (StatusCodes.Status400BadRequest, "Invalid request"),
         BadGatewayException => (StatusCodes.Status502BadGateway, "Device command failed"),
-        _ when TimersBridge.IsTimersException(error) => TimersBridge.MapTimersException(error!),
         _ => (StatusCodes.Status500InternalServerError, "Server error")
     };
     if (status == StatusCodes.Status500InternalServerError)
@@ -93,6 +102,7 @@ app.UseExceptionHandler(handler => handler.Run(async context =>
         : error?.Message;
     await Results.Problem(title: title, detail: detail, statusCode: status).ExecuteAsync(context);
 }));
+app.UseMiddleware<Hydrotronics.TimersService.Hosting.TimersExceptionMiddleware>();
 app.UseMiddleware<ApiKeyMiddleware>();
 app.UseTimersBridge();
 if (app.Configuration.GetValue("Swagger:Enabled", true))

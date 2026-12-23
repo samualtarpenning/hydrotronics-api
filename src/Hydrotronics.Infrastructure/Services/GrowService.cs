@@ -43,9 +43,11 @@ public sealed partial class GrowService(
     ProcessBoot process,
     ISystemTimeService systemTime,
     AirQualitySmoothingService airQuality,
-    ILogger<GrowService> logger)
+    ILogger<GrowService> logger,
+    IV2TimerControlSource v2Timers)
 {
     private readonly ILiveNotifier _live = new GuardingLiveNotifier(live, logger);
+    private readonly IV2TimerControlSource _v2Timers = v2Timers;
     private readonly HydrotronicsOptions _options = options.Value;
     private readonly LiveReadingStore _liveReadings = liveReadings;
     private readonly AirQualitySmoothingService _airQuality = airQuality;

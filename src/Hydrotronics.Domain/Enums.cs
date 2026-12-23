@@ -84,7 +84,8 @@ public enum CommandSource
     ManualOverride = 5,
     Interlock = 6,
     FailSafe = 7,
-    SafeOff = 8
+    SafeOff = 8,
+    TimerRule = 9
 }
 
 public enum ComparisonOperator

@@ -18,6 +18,7 @@ Swagger is at `http://127.0.0.1:5080/swagger`. Use Authorize to send `X-Api-Key`
 | --- | --- |
 | [docs/README.md](docs/README.md) | Projects, control precedence, alarms |
 | [docs/api.md](docs/api.md) | Routes, keys, SignalR events |
+| [docs/timers-api.md](docs/timers-api.md) | v2 timer rules, batch, preview, and relay control |
 | [docs/esp8266.md](docs/esp8266.md) | The two board contracts and sketches |
 | [docs/raspberry-pi.md](docs/raspberry-pi.md) | Pi 4, Bookworm, linux-arm64, Flask, systemd |
 | [deploy/README.md](deploy/README.md) | Semantic versions and the Pi updater |

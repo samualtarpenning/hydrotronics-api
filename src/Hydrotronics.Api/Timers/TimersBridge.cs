@@ -1,6 +1,7 @@
 using Hydrotronics.TimersService.Exceptions;
 using Hydrotronics.TimersService.Hosting;
 using Hydrotronics.TimersService.Options;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Hydrotronics.Api.Timers;
 
 public static class TimersBridge
@@ -19,6 +20,14 @@ public static class TimersBridge
             client.Timeout = TimeSpan.FromSeconds(Math.Clamp(timeout, 1, 60));
         });
         builder.Services.AddHydrotronicsTimers(builder.Configuration, builder.Environment.ContentRootPath);
+        if (!UseRemote(builder.Configuration))
+        {
+            builder.Services.Replace(ServiceDescriptor.Scoped<IActuatorCatalog, MainActuatorCatalog>());
+            builder.Services.Replace(ServiceDescriptor.Scoped<IManualOverrideCatalog, MainManualOverrideCatalog>());
+            builder.Services.Replace(ServiceDescriptor.Singleton<ITimerRulesChangeSink, ApiTimerRulesChangeSink>());
+            builder.Services.Replace(ServiceDescriptor.Singleton<Hydrotronics.Application.Control.IV2TimerControlSource, InProcessV2TimerControlSource>());
+            builder.Services.AddHostedService<V2TimerPulseService>();
+        }
     }
 
     public static IMvcBuilder ConfigureTimersParts(this IMvcBuilder mvc, IConfiguration configuration)

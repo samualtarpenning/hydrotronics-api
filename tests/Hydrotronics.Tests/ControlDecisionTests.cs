@@ -114,6 +114,36 @@ public class ControlDecisionTests
     }
 
     [Fact]
+    public void V2TimerBeatsScheduleAndLosesToOverride()
+    {
+        var v2Off = new V2TimerSignal(ActuatorId, true, false, Guid.NewGuid(), "Night off", "Window", null);
+        var scheduled = ControlDecisionEngine.Decide(Input(
+            schedules: [Schedule(new TimeOnly(6, 0), new TimeOnly(22, 0))],
+            v2Timers: [v2Off]));
+        Assert.False(scheduled.DesiredOn);
+        Assert.Equal(CommandSource.TimerRule, scheduled.Source);
+
+        var overridden = ControlDecisionEngine.Decide(Input(
+            schedules: [Schedule(new TimeOnly(6, 0), new TimeOnly(22, 0))],
+            overrides: [Override(true, Now.AddMinutes(10), Now)],
+            v2Timers: [v2Off]));
+        Assert.True(overridden.DesiredOn);
+        Assert.Equal(CommandSource.ManualOverride, overridden.Source);
+    }
+
+    [Fact]
+    public void V2IntervalPulseFollowsDesiredOn()
+    {
+        var on = ControlDecisionEngine.Decide(Input(v2Timers: [new V2TimerSignal(ActuatorId, true, true, Guid.NewGuid(), "Pulse", "Interval", 1)]));
+        Assert.True(on.DesiredOn);
+        Assert.Equal(CommandSource.TimerRule, on.Source);
+
+        var off = ControlDecisionEngine.Decide(Input(v2Timers: [new V2TimerSignal(ActuatorId, true, false, Guid.NewGuid(), "Pulse", "Interval", 1)]));
+        Assert.False(off.DesiredOn);
+        Assert.Equal(CommandSource.TimerRule, off.Source);
+    }
+
+    [Fact]
     public void RelayOfflineBeatsSchedule()
     {
         var decision = ControlDecisionEngine.Decide(Input(relayOnline: false, schedules: [Schedule(new TimeOnly(6, 0), new TimeOnly(22, 0))]));
@@ -181,7 +211,8 @@ public class ControlDecisionTests
         IReadOnlyList<OneShotSignal>? shots = null,
         IReadOnlyList<ManualOverrideSignal>? overrides = null,
         IReadOnlyList<RuleSignal>? rules = null,
-        IReadOnlyList<InterlockSignal>? interlocks = null)
+        IReadOnlyList<InterlockSignal>? interlocks = null,
+        IReadOnlyList<V2TimerSignal>? v2Timers = null)
     {
         var time = localTime ?? new TimeOnly(13, 0);
         return new ActuatorControlInput(
@@ -195,7 +226,8 @@ public class ControlDecisionTests
             shots ?? [],
             overrides ?? [],
             rules ?? [],
-            interlocks ?? []);
+            interlocks ?? [],
+            v2Timers);
     }
 
     private static ScheduleSignal Schedule(TimeOnly start, TimeOnly end)

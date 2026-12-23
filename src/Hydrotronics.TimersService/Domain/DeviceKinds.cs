@@ -39,26 +39,50 @@ public static class DeviceKinds
 
     public static string FromActuatorId(Guid actuatorId)
     {
-        if (actuatorId == LightsActuatorId)
+        if (TryFromActuatorId(actuatorId, out var kind))
         {
-            return Lights;
-        }
-
-        if (actuatorId == PumpActuatorId)
-        {
-            return Pump;
-        }
-
-        if (actuatorId == FanActuatorId)
-        {
-            return Fan;
-        }
-
-        if (actuatorId == ExhaustActuatorId)
-        {
-            return Exhaust;
+            return kind;
         }
 
         throw new TimersValidationException("actuatorId is not one of the four mapped devices.");
     }
+
+    public static bool TryFromActuatorId(Guid actuatorId, out string deviceKind)
+    {
+        if (actuatorId == LightsActuatorId)
+        {
+            deviceKind = Lights;
+            return true;
+        }
+
+        if (actuatorId == PumpActuatorId)
+        {
+            deviceKind = Pump;
+            return true;
+        }
+
+        if (actuatorId == FanActuatorId)
+        {
+            deviceKind = Fan;
+            return true;
+        }
+
+        if (actuatorId == ExhaustActuatorId)
+        {
+            deviceKind = Exhaust;
+            return true;
+        }
+
+        deviceKind = "";
+        return false;
+    }
+
+    public static string KindFromActuatorKindName(string? kind) => (kind ?? "").Trim().ToLowerInvariant() switch
+    {
+        "light" or "lights" => Lights,
+        "pump" => Pump,
+        "fan" => Fan,
+        "exhaust" => Exhaust,
+        _ => Normalize(kind)
+    };
 }

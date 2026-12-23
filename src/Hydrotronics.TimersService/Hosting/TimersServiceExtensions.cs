@@ -21,6 +21,10 @@ public static class TimersServiceExtensions
         });
         services.AddScoped<SettingsService>();
         services.AddScoped<TimerRulesService>();
+        services.AddSingleton<IActuatorCatalog, SeededActuatorCatalog>();
+        services.AddSingleton<IManualOverrideCatalog, EmptyManualOverrideCatalog>();
+        services.AddSingleton<ITimerRulesChangeSink, NullTimerRulesChangeSink>();
+        services.AddSingleton<TimerRulesVersion>();
         services.AddSingleton<TimerEvaluationCache>();
         services.AddHostedService<TimerEvaluationBackgroundService>();
         services.AddHealthChecks().AddDbContextCheck<TimersDbContext>("timers-database");
