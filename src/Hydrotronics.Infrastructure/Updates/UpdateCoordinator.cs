@@ -35,6 +35,8 @@ public sealed class UpdateCoordinator
     private readonly CancellationTokenSource _stopping = new();
     private Task? _checkTask;
     private Task _jobTask = Task.CompletedTask;
+    private Task _watchTask = Task.CompletedTask;
+    private string? _watchJobId;
     private string? _checkJobId;
     private DateTimeOffset? _checkStartedUtc;
     private string? _activeJobId;
@@ -88,17 +90,22 @@ public sealed class UpdateCoordinator
     public async Task RecoverAsync(CancellationToken cancellationToken)
     {
         var jobs = await _jobs.ListAsync(cancellationToken);
-        foreach (var job in jobs.Where(item => UpdateJobMachine.IsActiveJob(item.Status)))
+        foreach (var listed in jobs.Where(item => UpdateJobMachine.IsActiveJob(item.Status)))
         {
+            var job = await _jobs.LoadAsync(listed.JobId, cancellationToken) ?? listed;
+            if (await TryReconcileHelperJobAsync(job, startWatcher: true, cancellationToken))
+            {
+                continue;
+            }
+
             if (await TryFinalizeAbandonedJobAsync(job, cancellationToken))
             {
                 continue;
             }
 
-            var server = job.Targets.FirstOrDefault(item => item.Target == UpdateTargets.ServerApi);
-            if (HelperOwnsJob(job, server))
+            var restart = FindRestartTarget(job);
+            if (restart is not null && UpdateJobMachine.IsTerminalStage(restart.Stage))
             {
-                await FinishServerRestartAsync(job, server!, cancellationToken);
                 continue;
             }
 
@@ -116,7 +123,13 @@ public sealed class UpdateCoordinator
 
         var active = (await _jobs.ListAsync(cancellationToken)).FirstOrDefault(item => UpdateJobMachine.IsActiveJob(item.Status));
         _activeJobId = active?.JobId;
-        if (active is not null)
+        var jobRunning = false;
+        lock (_jobTaskLock)
+        {
+            jobRunning = _jobTask is { IsCompleted: false };
+        }
+
+        if (active is not null && !HelperWatchRunning && !jobRunning)
         {
             QueueJob(active.JobId);
         }
@@ -134,6 +147,7 @@ public sealed class UpdateCoordinator
 
         Task check;
         Task job;
+        Task watch;
         lock (_checkLock)
         {
             check = _checkTask ?? Task.CompletedTask;
@@ -142,11 +156,12 @@ public sealed class UpdateCoordinator
         lock (_jobTaskLock)
         {
             job = _jobTask;
+            watch = _watchTask;
         }
 
         try
         {
-            await Task.WhenAll(check, job).WaitAsync(cancellationToken);
+            await Task.WhenAll(check, job, watch).WaitAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
         {
@@ -160,6 +175,7 @@ public sealed class UpdateCoordinator
 
     public async Task<UpdateInventoryDto> GetInventoryAsync(string? clientVersion, string? clientId, CancellationToken cancellationToken)
     {
+        await ReconcileActiveJobsAsync(cancellationToken);
         var cached = await _inventoryStore.LoadAsync<InventoryCache>(cancellationToken) ?? new InventoryCache();
         return await BuildInventoryAsync(cached, clientVersion, clientId, cancellationToken);
     }
@@ -300,11 +316,17 @@ public sealed class UpdateCoordinator
             throw new UpdateProblemException(UpdateCodes.JobNotFound, $"Job {id} was not found.", status: 404, jobId: id);
         }
 
+        if (await TryReconcileHelperJobAsync(job, startWatcher: true, cancellationToken))
+        {
+            job = await _jobs.LoadAsync(id, cancellationToken) ?? job;
+        }
+
         return job;
     }
 
     public async Task<UpdateJobListDto> ListJobsAsync(int? limit, CancellationToken cancellationToken)
     {
+        await ReconcileActiveJobsAsync(cancellationToken);
         var take = UpdateJobMachine.ClampLimit(limit);
         var jobs = await _jobs.ListAsync(cancellationToken);
         return new UpdateJobListDto
@@ -1128,16 +1150,8 @@ public sealed class UpdateCoordinator
         await EnsureCachedAsync(job, target, cache.Timers, _options.Value.ApiRepo, cancellationToken);
         await SetStageAsync(job, target, "installing", null, "Running hydrotronics-timers-update.", cancellationToken);
         await _helper.InstallTimersAsync(cache.Timers.Tag ?? cache.Timers.AvailableVersion ?? "", job.Force, cancellationToken);
-        await SetStageAsync(job, target, "health-check", null, "Checking timers service health.", cancellationToken);
-        if (!string.Equals(_options.Value.HelperMode, "simulate", StringComparison.OrdinalIgnoreCase)
-            && !await _lan.HttpOkAsync(_options.Value.TimersHealthUrl, cancellationToken))
-        {
-            target.RolledBackTo = target.FromVersion;
-            await FinishTargetAsync(job, target, "rolled-back", UpdateCodes.HealthFailedRolledBack, "Timers health check failed.", cancellationToken);
-            return;
-        }
-
-        await FinishTargetAsync(job, target, "done", null, "Timers service updated.", cancellationToken);
+        // hydrotronics-timers-update already waits for /health before exiting 0.
+        await FinishTargetAsync(job, target, "done", null, "Updated successfully", cancellationToken);
     }
 
     private async Task InstallServerAsync(UpdateJobDto job, UpdateJobTargetDto target, CancellationToken cancellationToken)
@@ -1176,6 +1190,7 @@ public sealed class UpdateCoordinator
         }
 
         await _helper.StartServerUpdateAsync(job.JobId, cancellationToken);
+        StartHelperWatcher(job.JobId);
     }
 
     private async Task<string> EnsureCachedAsync(UpdateJobDto job, UpdateJobTargetDto target, CachedReleaseInfo release, string repo, CancellationToken cancellationToken)
@@ -1224,40 +1239,245 @@ public sealed class UpdateCoordinator
         return path;
     }
 
-    private async Task FinishServerRestartAsync(UpdateJobDto job, UpdateJobTargetDto server, CancellationToken cancellationToken)
+    private async Task ReconcileActiveJobsAsync(CancellationToken cancellationToken)
+    {
+        var jobs = await _jobs.ListAsync(cancellationToken);
+        foreach (var listed in jobs.Where(item => UpdateJobMachine.IsActiveJob(item.Status)))
+        {
+            var job = await _jobs.LoadAsync(listed.JobId, cancellationToken) ?? listed;
+            await TryReconcileHelperJobAsync(job, startWatcher: true, cancellationToken);
+        }
+
+        var active = (await _jobs.ListAsync(cancellationToken)).FirstOrDefault(item => UpdateJobMachine.IsActiveJob(item.Status));
+        _activeJobId = active?.JobId;
+    }
+
+    private async Task<bool> TryReconcileHelperJobAsync(UpdateJobDto job, bool startWatcher, CancellationToken cancellationToken)
+    {
+        if (!UpdateJobMachine.IsActiveJob(job.Status))
+        {
+            return false;
+        }
+
+        if (string.Equals(_options.Value.HelperMode, "simulate", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var target = FindRestartTarget(job);
+        if (target is null || !HelperOwnsJob(job, target))
+        {
+            return false;
+        }
+
+        if (job.HelperExitCode is int exitCode)
+        {
+            await ApplyHelperResultAsync(job, target, exitCode, cancellationToken);
+            return true;
+        }
+
+        if (IsHelperSuccessStage(target.Stage))
+        {
+            await ApplyHelperResultAsync(job, target, 0, cancellationToken);
+            return true;
+        }
+
+        if (startWatcher)
+        {
+            StartHelperWatcher(job.JobId);
+        }
+
+        return true;
+    }
+
+    private async Task ApplyHelperResultAsync(UpdateJobDto job, UpdateJobTargetDto target, int exitCode, CancellationToken cancellationToken)
     {
         job = await _jobs.LoadAsync(job.JobId, cancellationToken) ?? job;
-        server = job.Targets.First(item => item.Target == UpdateTargets.ServerApi);
-        var running = ReadInstalledVersion(_options.Value.ServerAppDir) ?? ServerVersion.Current;
-        var helperTimedOut = job.HelperStartedUtc is DateTimeOffset started
-            && _time.GetUtcNow() - started > TimeSpan.FromMinutes(_options.Value.HelperTimeoutMinutes)
-            && job.HelperExitCode is null;
-
-        if (helperTimedOut)
+        target = FindRestartTarget(job) ?? target;
+        if (!UpdateJobMachine.IsActiveJob(job.Status) && UpdateJobMachine.IsTerminalStage(target.Stage))
         {
-            await FinishTargetAsync(job, server, "failed", UpdateCodes.HelperTimeout, "The updater helper gave no result within 10 minutes.", cancellationToken);
-        }
-        else if (UpdateVersions.SameSemver(running, server.ToVersion) || (!string.IsNullOrWhiteSpace(server.ToVersion) && running.Contains(server.ToVersion.TrimStart('v'), StringComparison.OrdinalIgnoreCase)))
-        {
-            await FinishTargetAsync(job, server, "done", null, "Server API is running the requested version.", cancellationToken);
-        }
-        else if (UpdateVersions.SameSemver(running, server.FromVersion) && job.HelperExitCode is not 0 and not null)
-        {
-            server.RolledBackTo = server.FromVersion;
-            await FinishTargetAsync(job, server, "rolled-back", UpdateCodes.HealthFailedRolledBack, "Health check failed and the previous version was restored.", cancellationToken);
-        }
-        else if (string.Equals(_options.Value.HelperMode, "simulate", StringComparison.OrdinalIgnoreCase))
-        {
-            await FinishTargetAsync(job, server, "done", null, "Simulated server-api install.", cancellationToken);
-        }
-        else
-        {
-            await FinishTargetAsync(job, server, "failed", UpdateCodes.InstallFailed, "Server version after restart did not match the requested release.", cancellationToken);
+            return;
         }
 
-        job.ServerRestart.BackOnlineUtc = _time.GetUtcNow();
+        if (UpdateJobMachine.IsTerminalStage(target.Stage) && target.Stage == "done" && exitCode == 0)
+        {
+            job.ServerRestart.BackOnlineUtc ??= _time.GetUtcNow();
+            await ContinueOrCompleteAfterRestartAsync(job, cancellationToken);
+            return;
+        }
+
+        if (exitCode == 0)
+        {
+            job.ServerRestart.BackOnlineUtc = _time.GetUtcNow();
+            await FinishTargetAsync(job, target, "done", null, "Updated successfully", cancellationToken);
+            job = await _jobs.LoadAsync(job.JobId, cancellationToken) ?? job;
+            await ContinueOrCompleteAfterRestartAsync(job, cancellationToken);
+            return;
+        }
+
+        await FinishTargetAsync(
+            job,
+            target,
+            "failed",
+            UpdateCodes.InstallFailed,
+            "hydrotronics-update finished with exit " + exitCode + ".",
+            cancellationToken);
+        job = await _jobs.LoadAsync(job.JobId, cancellationToken) ?? job;
+        UpdateJobMachine.SkipQueued(job, UpdateCodes.InstallFailed, "Skipped because the server update failed.", _time.GetUtcNow());
         await CompleteJobAsync(job, cancellationToken);
     }
+
+    private async Task ContinueOrCompleteAfterRestartAsync(UpdateJobDto job, CancellationToken cancellationToken)
+    {
+        job = await _jobs.LoadAsync(job.JobId, cancellationToken) ?? job;
+        if (job.Targets.All(item => UpdateJobMachine.IsTerminalStage(item.Stage)))
+        {
+            await CompleteJobAsync(job, cancellationToken);
+            return;
+        }
+
+        job.Status = "running";
+        job.FinishedUtc = null;
+        await SaveJobAsync(job, cancellationToken);
+        _activeJobId = job.JobId;
+        QueueJob(job.JobId);
+    }
+
+    private void StartHelperWatcher(string jobId)
+    {
+        lock (_jobTaskLock)
+        {
+            if (_watchTask is { IsCompleted: false } && string.Equals(_watchJobId, jobId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _watchJobId = jobId;
+            _watchTask = Task.Run(() => WatchHelperAsync(jobId, _stopping.Token), CancellationToken.None);
+        }
+    }
+
+    private bool HelperWatchRunning
+    {
+        get
+        {
+            lock (_jobTaskLock)
+            {
+                return _watchTask is { IsCompleted: false };
+            }
+        }
+    }
+
+    private async Task WatchHelperAsync(string jobId, CancellationToken cancellationToken)
+    {
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(_options.Value.HelperWatchTimeoutSeconds, 1, 600));
+        var poll = TimeSpan.FromMilliseconds(Math.Clamp(_options.Value.HelperWatchPollMilliseconds, 50, 5000));
+        var deadline = _time.GetUtcNow() + timeout;
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                var job = await _jobs.LoadAsync(jobId, cancellationToken);
+                if (job is null || !UpdateJobMachine.IsActiveJob(job.Status))
+                {
+                    return;
+                }
+
+                var target = FindRestartTarget(job);
+                if (target is null || UpdateJobMachine.IsTerminalStage(target.Stage))
+                {
+                    if (job.Targets.All(item => UpdateJobMachine.IsTerminalStage(item.Stage)))
+                    {
+                        await CompleteJobAsync(job, cancellationToken);
+                    }
+
+                    return;
+                }
+
+                if (job.HelperExitCode is int exitCode)
+                {
+                    await ApplyHelperResultAsync(job, target, exitCode, cancellationToken);
+                    return;
+                }
+
+                if (IsHelperSuccessStage(target.Stage))
+                {
+                    await ApplyHelperResultAsync(job, target, 0, cancellationToken);
+                    return;
+                }
+
+                if (_time.GetUtcNow() >= deadline)
+                {
+                    await FinishHelperWatchTimeoutAsync(job, target, cancellationToken);
+                    return;
+                }
+
+                await Task.Delay(poll, cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogInformation("Stopped watching updater helper for job {JobId} because the host is shutting down.", jobId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Updater helper watcher failed for job {JobId}.", jobId);
+        }
+    }
+
+    private async Task FinishHelperWatchTimeoutAsync(UpdateJobDto job, UpdateJobTargetDto target, CancellationToken cancellationToken)
+    {
+        job = await _jobs.LoadAsync(job.JobId, cancellationToken) ?? job;
+        target = FindRestartTarget(job) ?? target;
+        if (job.HelperExitCode is int exitCode)
+        {
+            await ApplyHelperResultAsync(job, target, exitCode, cancellationToken);
+            return;
+        }
+
+        var running = ReadInstalledVersion(_options.Value.ServerAppDir) ?? ServerVersion.Current;
+        if (VersionMatches(running, target.ToVersion))
+        {
+            job.ServerRestart.BackOnlineUtc = _time.GetUtcNow();
+            await FinishTargetAsync(job, target, "done", null, "Updated successfully", cancellationToken);
+            job = await _jobs.LoadAsync(job.JobId, cancellationToken) ?? job;
+            await ContinueOrCompleteAfterRestartAsync(job, cancellationToken);
+            return;
+        }
+
+        await FinishTargetAsync(
+            job,
+            target,
+            "failed",
+            UpdateCodes.HelperTimeout,
+            "The updater helper gave no result before the watch timeout.",
+            cancellationToken);
+        job = await _jobs.LoadAsync(job.JobId, cancellationToken) ?? job;
+        UpdateJobMachine.SkipQueued(job, UpdateCodes.HelperTimeout, "Skipped because the updater helper timed out.", _time.GetUtcNow());
+        await CompleteJobAsync(job, cancellationToken);
+    }
+
+    private UpdateJobTargetDto? FindRestartTarget(UpdateJobDto job)
+    {
+        var pending = job.Targets.FirstOrDefault(item => IsRestartTarget(item) && !UpdateJobMachine.IsTerminalStage(item.Stage));
+        if (pending is not null)
+        {
+            return pending;
+        }
+
+        return job.Targets.FirstOrDefault(IsRestartTarget);
+    }
+
+    private bool IsRestartTarget(UpdateJobTargetDto target)
+        => target.Target == UpdateTargets.ServerApi
+            || (target.Target == UpdateTargets.TimersService && TimersAreInProcess());
+
+    private static bool IsHelperSuccessStage(string? stage)
+        => stage is "succeeded";
+
+    private static bool VersionMatches(string running, string? expected)
+        => UpdateVersions.SameSemver(running, expected)
+            || (!string.IsNullOrWhiteSpace(expected) && running.Contains(expected.TrimStart('v'), StringComparison.OrdinalIgnoreCase));
 
     private async Task CompleteJobAsync(UpdateJobDto job, CancellationToken cancellationToken)
     {
@@ -1382,7 +1602,7 @@ public sealed class UpdateCoordinator
 
     private bool HelperOwnsJob(UpdateJobDto job, UpdateJobTargetDto? target)
     {
-        if (target is null || target.Target != UpdateTargets.ServerApi || UpdateJobMachine.IsTerminalStage(target.Stage))
+        if (target is null || !IsRestartTarget(target))
         {
             return false;
         }
@@ -1392,7 +1612,14 @@ public sealed class UpdateCoordinator
             return false;
         }
 
-        return target.Stage == "restarting" || job.HelperStartedUtc is not null;
+        if (UpdateJobMachine.IsTerminalStage(target.Stage))
+        {
+            return UpdateJobMachine.IsActiveJob(job.Status) && job.HelperExitCode is not null;
+        }
+
+        return target.Stage is "installing" or "restarting" or "health-check" or "succeeded"
+            || job.HelperStartedUtc is not null
+            || job.HelperExitCode is not null;
     }
 
     private async Task<bool> TryFinalizeAbandonedJobAsync(UpdateJobDto job, CancellationToken cancellationToken)
@@ -1402,8 +1629,8 @@ public sealed class UpdateCoordinator
             return false;
         }
 
-        var server = job.Targets.FirstOrDefault(item => item.Target == UpdateTargets.ServerApi);
-        if (HelperOwnsJob(job, server))
+        var restart = FindRestartTarget(job);
+        if (HelperOwnsJob(job, restart))
         {
             return false;
         }
@@ -1442,8 +1669,8 @@ public sealed class UpdateCoordinator
                 return;
             }
 
-            var server = job.Targets.FirstOrDefault(item => item.Target == UpdateTargets.ServerApi);
-            if (HelperOwnsJob(job, server))
+            var restart = FindRestartTarget(job);
+            if (HelperOwnsJob(job, restart) || HelperWatchRunning)
             {
                 return;
             }

@@ -56,7 +56,7 @@ Job files live in `/var/lib/hydrotronics/updates/jobs/<id>.json`. Settings live 
    ```
    The wrapper accepts the SHA probe even when `/opt/hydroponics/.installed-sha256` is missing, and it accepts legacy `scp -t` uploads into `/home/samual/incoming`. The API calls `scp -O` so OpenSSH 10 uses the SCP protocol instead of SFTP.
 
-The API starts `hydrotronics-updater@<jobId>.service` through polkit (`deploy/49-hydrotronics-updater.rules`). The sudoers fallback is `deploy/hydrotronics-updater.sudoers`. The helper runs `/usr/local/bin/hydrotronics-update --tag <tag>` outside the API cgroup, then the restarted API finishes the job from the job file.
+The API starts `hydrotronics-updater@<jobId>.service` through polkit (`deploy/49-hydrotronics-updater.rules`). The sudoers fallback is `deploy/hydrotronics-updater.sudoers`. The helper runs `/usr/local/bin/hydrotronics-update --tag <tag>` outside the API cgroup. `hydrotronics-update` already waits for `/health` before exiting 0, so the restarted API treats `helperExitCode: 0` as success and does not wait on a second `health-check` stage. Existing Pi helpers may still write `stage: "health-check"` with `helperExitCode: 0`; recovery accepts that combination, and if the helper has not written its exit code yet the API watches the job file until it appears.
 
 ## Kiosk updater flag (separate kiosk-repo change)
 

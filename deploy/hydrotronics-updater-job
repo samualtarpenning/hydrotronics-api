@@ -26,6 +26,8 @@ python3 - "${JOB_FILE}" "${UPDATE_BIN}" "${SERVICE_USER}" <<'PY'
 import json, os, subprocess, sys, tempfile, datetime
 
 job_path, update_bin, service_user = sys.argv[1], sys.argv[2], sys.argv[3]
+TERMINAL_JOB = {"succeeded", "partial", "failed", "cancelled"}
+TERMINAL_STAGE = {"done", "failed", "rolled-back", "skipped", "succeeded"}
 
 def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
@@ -51,12 +53,21 @@ def write(job):
             os.remove(tmp)
         raise
 
-with open(job_path, encoding="utf-8") as handle:
-    job = json.load(handle)
+def load():
+    with open(job_path, encoding="utf-8") as handle:
+        return json.load(handle)
 
-target = next((item for item in job.get("targets", []) if item.get("target") == "server-api"), None)
+def find_target(job):
+    targets = job.get("targets", [])
+    server = next((item for item in targets if item.get("target") == "server-api"), None)
+    if server is not None:
+        return server
+    return next((item for item in targets if item.get("target") == "timers-service"), None)
+
+job = load()
+target = find_target(job)
 if target is None:
-    print("job has no server-api target", file=sys.stderr)
+    print("job has no server-api or timers-service target", file=sys.stderr)
     sys.exit(1)
 
 tag = target.get("toVersion") or ""
@@ -76,10 +87,31 @@ if force:
 
 proc = subprocess.run(args, capture_output=True, text=True)
 tail = ((proc.stdout or "") + (proc.stderr or ""))[-4000:]
+
+# Re-read so a restarted API that already finalized the job is not overwritten
+# with a stale in-memory snapshot from before hydrotronics-update ran.
+job = load()
+target = find_target(job)
+if target is None:
+    print("job has no server-api or timers-service target", file=sys.stderr)
+    sys.exit(1)
+
 job["helperExitCode"] = proc.returncode
 job["helperOutputTail"] = tail
-target["stage"] = "health-check"
-target["message"] = "hydrotronics-update finished with exit " + str(proc.returncode)
+already_terminal_job = job.get("status") in TERMINAL_JOB
+already_terminal_target = target.get("stage") in TERMINAL_STAGE
+if not already_terminal_job and not already_terminal_target:
+    if proc.returncode == 0:
+        # hydrotronics-update already polled /health and rolled back on failure.
+        target["stage"] = "succeeded"
+        target["percent"] = 100
+        target["message"] = "hydrotronics-update finished with exit 0"
+        target["errorCode"] = None
+    else:
+        target["stage"] = "failed"
+        target["errorCode"] = "UPD_INSTALL_FAILED"
+        target["message"] = "hydrotronics-update finished with exit " + str(proc.returncode)
+        target["finishedUtc"] = now()
 write(job)
 sys.exit(0 if proc.returncode == 0 else 1)
 PY
