@@ -31,7 +31,10 @@ public sealed class UpdateCoordinator
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SemaphoreSlim _jobMutation = new(1, 1);
     private readonly object _checkLock = new();
+    private readonly object _jobTaskLock = new();
+    private readonly CancellationTokenSource _stopping = new();
     private Task? _checkTask;
+    private Task _jobTask = Task.CompletedTask;
     private string? _checkJobId;
     private DateTimeOffset? _checkStartedUtc;
     private string? _activeJobId;
@@ -115,7 +118,43 @@ public sealed class UpdateCoordinator
         _activeJobId = active?.JobId;
         if (active is not null)
         {
-            _ = Task.Run(() => RunJobAsync(active.JobId, CancellationToken.None), CancellationToken.None);
+            QueueJob(active.JobId);
+        }
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            _stopping.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        Task check;
+        Task job;
+        lock (_checkLock)
+        {
+            check = _checkTask ?? Task.CompletedTask;
+        }
+
+        lock (_jobTaskLock)
+        {
+            job = _jobTask;
+        }
+
+        try
+        {
+            await Task.WhenAll(check, job).WaitAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+        {
+            _logger.LogWarning(ex, "Update background work did not stop before host shutdown completed.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Update background work failed while the host was stopping.");
         }
     }
 
@@ -138,7 +177,7 @@ public sealed class UpdateCoordinator
             {
                 _checkJobId = UpdateJobMachine.NewCheckId(Guid.NewGuid().ToString("N"));
                 _checkStartedUtc = _time.GetUtcNow();
-                _checkTask = RunCheckAsync(targets, auto, CancellationToken.None);
+                _checkTask = RunCheckAsync(targets, auto, _stopping.Token);
                 check = _checkTask;
             }
         }
@@ -237,7 +276,7 @@ public sealed class UpdateCoordinator
 
             await _jobs.SaveAsync(job, cancellationToken);
             _activeJobId = job.JobId;
-            _ = Task.Run(() => RunJobAsync(job.JobId, CancellationToken.None), CancellationToken.None);
+            QueueJob(job.JobId);
             return new UpdateInstallAcceptedDto
             {
                 JobId = job.JobId,
@@ -391,6 +430,10 @@ public sealed class UpdateCoordinator
             {
                 await CheckKioskReleaseAsync(cache, cancellationToken);
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
@@ -889,6 +932,10 @@ public sealed class UpdateCoordinator
                 }
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogInformation("Update job {JobId} stopped because the host is shutting down.", jobId);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Update job {JobId} failed before it could finish.", jobId);
@@ -899,6 +946,14 @@ public sealed class UpdateCoordinator
             {
                 await EnsureJobFinalizedAsync(jobId, CancellationToken.None);
             }
+        }
+    }
+
+    private void QueueJob(string jobId)
+    {
+        lock (_jobTaskLock)
+        {
+            _jobTask = Task.Run(() => RunJobAsync(jobId, _stopping.Token), CancellationToken.None);
         }
     }
 

@@ -98,27 +98,57 @@ public class ApiFactory : WebApplicationFactory<Program>
 
     protected override void Dispose(bool disposing)
     {
+        // Stop hosted services first so update jobs and checks finish writing.
         base.Dispose(disposing);
         foreach (var database in new[] { _database, _timersDatabase })
         {
             foreach (var suffix in new[] { "", "-wal", "-shm" })
             {
-                var candidate = database + suffix;
-                if (File.Exists(candidate))
-                {
-                    File.Delete(candidate);
-                }
+                TryDeleteFile(database + suffix);
             }
         }
 
-        if (Directory.Exists(_stills))
-        {
-            Directory.Delete(_stills, recursive: true);
-        }
+        TryDeleteDirectory(_stills);
+        TryDeleteDirectory(_updates);
+    }
 
-        if (Directory.Exists(_updates))
+    private static void TryDeleteFile(string path)
+    {
+        for (var attempt = 0; attempt < 8; attempt++)
         {
-            Directory.Delete(_updates, recursive: true);
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(50);
+            }
+        }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path, recursive: true);
+                }
+
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(50);
+            }
         }
     }
 }
