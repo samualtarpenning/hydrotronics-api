@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using Hydrotronics.Application.Updates;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -27,6 +28,7 @@ public sealed class HttpLanProbe(IHttpClientFactory httpFactory) : ILanProbe
 public sealed class SshKioskClient : IKioskClient
 {
     internal const int ConnectTimeoutSeconds = 10;
+    internal const string VersionCommand = "version";
     internal const string InstalledShaCommand = "cat /opt/hydroponics/.installed-sha256";
     internal const string ReleaseCommitCommand =
         "python3 -c \"import json;print(json.load(open('/opt/hydroponics/.release-info.json')).get('commit',''))\"";
@@ -58,23 +60,27 @@ public sealed class SshKioskClient : IKioskClient
         timeout.CancelAfter(ProbeBudget(_options.Value));
         try
         {
-            var sha = await RunSshAsync(InstalledShaCommand, timeout.Token);
-            if (sha.ExitCode != 0)
+            var probe = await RunSshAsync(VersionCommand, timeout.Token);
+            if (probe.ExitCode != 0 && ShouldFallbackToLegacyProbe(probe))
+            {
+                probe = await RunSshAsync(InstalledShaCommand, timeout.Token);
+            }
+
+            if (probe.ExitCode != 0)
             {
                 _logger.LogWarning(
                     "Kiosk SSH probe failed with exit {ExitCode}: {Error}",
-                    sha.ExitCode,
-                    ProbeError(sha));
+                    probe.ExitCode,
+                    ProbeError(probe));
                 return new KioskStatus { Online = false };
             }
 
-            var commit = await RunSshAsync(ReleaseCommitCommand, timeout.Token);
-            var installed = sha.StandardOutput.Trim();
+            var parsed = ParseProbeOutput(probe.StandardOutput);
             return new KioskStatus
             {
                 Online = true,
-                InstalledSha256 = string.IsNullOrWhiteSpace(installed) ? null : installed.ToLowerInvariant(),
-                Commit = string.IsNullOrWhiteSpace(commit.StandardOutput) ? null : commit.StandardOutput.Trim()
+                InstalledSha256 = parsed.Sha256,
+                ReleaseVersion = parsed.ReleaseVersion
             };
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -105,6 +111,8 @@ public sealed class SshKioskClient : IKioskClient
         percent?.Report(80);
         // The kiosk updater on the AP cannot reach GitHub. Phase 1 requires:
         //   hydroponics-ui-update --source <file> --sha256 <hex>
+        // Do not pass extra flags such as --version: the kiosk tarball already
+        // contains .release-version, and the installed updater extracts it.
         var install = await RunSshAsync($"hydroponics-ui-update --source {remote} --sha256 {sha256}", cancellationToken);
         if (install.ExitCode != 0)
         {
@@ -160,7 +168,54 @@ public sealed class SshKioskClient : IKioskClient
         var error = string.IsNullOrWhiteSpace(result.StandardError) ? result.StandardOutput : result.StandardError;
         return string.IsNullOrWhiteSpace(error) ? "(no output)" : error.Trim();
     }
+
+    internal static bool ShouldFallbackToLegacyProbe(KioskProcessResult result)
+        => result.ExitCode is not 0 and not 255;
+
+    internal static KioskProbeReading ParseProbeOutput(string? output)
+    {
+        string? version = null;
+        string? sha = null;
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return new KioskProbeReading(null, null);
+        }
+
+        foreach (var raw in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var separator = raw.IndexOf('=');
+            if (separator > 0)
+            {
+                var key = raw[..separator].Trim();
+                var value = raw[(separator + 1)..].Trim();
+                if (key.Equals("version", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(value))
+                {
+                    version = value;
+                }
+                else if ((key.Equals("sha256", StringComparison.OrdinalIgnoreCase) || key.Equals("sha", StringComparison.OrdinalIgnoreCase))
+                    && UpdateVersions.IsSha256(value))
+                {
+                    sha = value.ToLowerInvariant();
+                }
+
+                continue;
+            }
+
+            if (UpdateVersions.IsSha256(raw))
+            {
+                sha ??= raw.ToLowerInvariant();
+            }
+            else if (UpdateVersions.IsSemver(raw))
+            {
+                version ??= raw;
+            }
+        }
+
+        return new KioskProbeReading(version, sha);
+    }
 }
+
+internal readonly record struct KioskProbeReading(string? ReleaseVersion, string? Sha256);
 
 internal interface IKioskProcessRunner
 {
