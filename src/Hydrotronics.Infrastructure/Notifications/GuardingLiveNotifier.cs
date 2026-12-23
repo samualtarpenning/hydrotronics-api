@@ -1,5 +1,6 @@
 using Hydrotronics.Application.Contracts;
 using Hydrotronics.Application.Notifications;
+using Hydrotronics.Application.Updates;
 using Microsoft.Extensions.Logging;
 
 namespace Hydrotronics.Infrastructure.Notifications;
@@ -42,6 +43,15 @@ public sealed class GuardingLiveNotifier(ILiveNotifier inner, ILogger logger) : 
 
     public Task CameraStillAsync(CameraStillDto still, CancellationToken cancellationToken)
         => Guard(() => inner.CameraStillAsync(still, cancellationToken), "CameraStillCaptured", cancellationToken);
+
+    public Task UpdateProgressAsync(UpdateProgressEventDto progress, CancellationToken cancellationToken)
+        => Guard(() => inner.UpdateProgressAsync(progress, cancellationToken), "UpdateProgress", cancellationToken);
+
+    public Task UpdateJobCompletedAsync(UpdateJobCompletedEventDto completed, CancellationToken cancellationToken)
+        => Guard(() => inner.UpdateJobCompletedAsync(completed, cancellationToken), "UpdateJobCompleted", cancellationToken);
+
+    public Task UpdatesAvailableAsync(UpdatesAvailableEventDto available, CancellationToken cancellationToken)
+        => Guard(() => inner.UpdatesAvailableAsync(available, cancellationToken), "UpdatesAvailable", cancellationToken);
 
     private async Task Guard(Func<Task> send, string name, CancellationToken cancellationToken)
     {

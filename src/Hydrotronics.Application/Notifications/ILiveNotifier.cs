@@ -1,4 +1,5 @@
 using Hydrotronics.Application.Contracts;
+using Hydrotronics.Application.Updates;
 
 namespace Hydrotronics.Application.Notifications;
 
@@ -16,6 +17,9 @@ public interface ILiveNotifier
     Task LatchesAsync(IReadOnlyList<SafetyLatchDto> latches, CancellationToken cancellationToken);
     Task RestartAsync(RestartEventDto restart, CancellationToken cancellationToken);
     Task CameraStillAsync(CameraStillDto still, CancellationToken cancellationToken);
+    Task UpdateProgressAsync(UpdateProgressEventDto progress, CancellationToken cancellationToken) => Task.CompletedTask;
+    Task UpdateJobCompletedAsync(UpdateJobCompletedEventDto completed, CancellationToken cancellationToken) => Task.CompletedTask;
+    Task UpdatesAvailableAsync(UpdatesAvailableEventDto available, CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 public sealed class NullLiveNotifier : ILiveNotifier

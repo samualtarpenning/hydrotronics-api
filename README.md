@@ -22,5 +22,6 @@ Swagger is at `http://127.0.0.1:5080/swagger`. Use Authorize to send `X-Api-Key`
 | [docs/esp8266.md](docs/esp8266.md) | The two board contracts and sketches |
 | [docs/raspberry-pi.md](docs/raspberry-pi.md) | Pi 4, Bookworm, linux-arm64, Flask, systemd |
 | [deploy/README.md](deploy/README.md) | Semantic versions and the Pi updater |
+| [docs/updates.md](docs/updates.md) | Updates center Phase 1, Pi setup, kiosk `--source` flag |
 
 Host CPU, disk, voltage, and clock come from `tools/host-metrics` on the Pi. On a Pi 4, `fanRpm` and `supplyVolts` are null.

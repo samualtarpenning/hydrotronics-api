@@ -1,0 +1,8 @@
+[Unit]
+Description=Hydrotronics update job %i
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/hydrotronics/hydrotronics-updater-job %i
+Nice=5

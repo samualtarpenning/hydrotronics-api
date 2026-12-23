@@ -45,7 +45,7 @@ jobs:
       - name: Test release scripts
         run: |
           set -euo pipefail
-          bash -n deploy/compute-version.sh deploy/hydrotronics-update.sh deploy/install-updater.sh deploy/hydrotronics-time.sh
+          bash -n deploy/compute-version.sh deploy/hydrotronics-update.sh deploy/install-updater.sh deploy/hydrotronics-time.sh deploy/hydrotronics-timers-update.sh deploy/hydrotronics-updater-job deploy/install-updates-center.sh deploy/kiosk-ssh-command.sh
           bash tests/release/compute-version.test.sh
           bash tests/release/hydrotronics-update.test.sh
 
@@ -124,6 +124,16 @@ jobs:
             -p:FileVersion="${ASSEMBLY_VERSION}" \
             -p:InformationalVersion="${INFORMATIONAL_VERSION}" \
             -p:IncludeSourceRevisionInInformationalVersion=false
+          dotnet publish src/Hydrotronics.TimersService/Hydrotronics.TimersService.csproj \
+            -c Release \
+            -r linux-arm64 \
+            --self-contained true \
+            -o ./publish-timers \
+            -p:Version="${NUMERIC_VERSION}" \
+            -p:AssemblyVersion="${ASSEMBLY_VERSION}" \
+            -p:FileVersion="${ASSEMBLY_VERSION}" \
+            -p:InformationalVersion="${INFORMATIONAL_VERSION}" \
+            -p:IncludeSourceRevisionInInformationalVersion=false
 
       - name: Package release assets
         if: steps.version.outputs.skip != 'true'
@@ -138,6 +148,10 @@ jobs:
           tar -czf hydrotronics-api-linux-arm64.tar.gz -C publish .
           sha256sum hydrotronics-api-linux-arm64.tar.gz > hydrotronics-api-linux-arm64.tar.gz.sha256
           sha256sum -c hydrotronics-api-linux-arm64.tar.gz.sha256
+          test -f publish-timers/Hydrotronics.TimersService -o -f publish-timers/Hydrotronics.TimersService.dll
+          tar -czf hydrotronics-timers-linux-arm64.tar.gz -C publish-timers .
+          sha256sum hydrotronics-timers-linux-arm64.tar.gz > hydrotronics-timers-linux-arm64.tar.gz.sha256
+          sha256sum -c hydrotronics-timers-linux-arm64.tar.gz.sha256
           api_sha="$(sha256sum publish/Hydrotronics.Api.dll | awk '{print $1}')"
           application_sha="$(sha256sum publish/Hydrotronics.Application.dll | awk '{print $1}')"
           infrastructure_sha="$(sha256sum publish/Hydrotronics.Infrastructure.dll | awk '{print $1}')"
@@ -211,6 +225,8 @@ jobs:
           assets=(
             hydrotronics-api-linux-arm64.tar.gz
             hydrotronics-api-linux-arm64.tar.gz.sha256
+            hydrotronics-timers-linux-arm64.tar.gz
+            hydrotronics-timers-linux-arm64.tar.gz.sha256
             release-info.json
           )
 

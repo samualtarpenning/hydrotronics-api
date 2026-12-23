@@ -55,6 +55,7 @@ public class ApiFactory : WebApplicationFactory<Program>
     private readonly string _database = Path.Combine(Path.GetTempPath(), $"hydro-api-{Guid.NewGuid():N}.db");
     private readonly string _timersDatabase = Path.Combine(Path.GetTempPath(), $"hydro-timers-{Guid.NewGuid():N}.db");
     private readonly string _stills = Path.Combine(Path.GetTempPath(), $"hydro-stills-{Guid.NewGuid():N}");
+    private readonly string _updates = Path.Combine(Path.GetTempPath(), $"hydro-updates-{Guid.NewGuid():N}");
 
     public ApiFactory()
     {
@@ -87,7 +88,11 @@ public class ApiFactory : WebApplicationFactory<Program>
             ["TimersService:BaseUrl"] = "",
             ["TimersService:DatabasePath"] = _timersDatabase,
             ["Camera:Enabled"] = "false",
-            ["Camera:StillsDirectory"] = _stills
+            ["Camera:StillsDirectory"] = _stills,
+            ["Updates:RootPath"] = _updates,
+            ["Updates:HelperMode"] = "simulate",
+            ["Updates:ProbeLan"] = "false",
+            ["Updates:AllowGitHub"] = "false"
         }));
     }
 
@@ -109,6 +114,11 @@ public class ApiFactory : WebApplicationFactory<Program>
         if (Directory.Exists(_stills))
         {
             Directory.Delete(_stills, recursive: true);
+        }
+
+        if (Directory.Exists(_updates))
+        {
+            Directory.Delete(_updates, recursive: true);
         }
     }
 }

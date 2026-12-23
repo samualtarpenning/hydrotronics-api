@@ -15,5 +15,8 @@ hydrotronics.design.db
 __pycache__/
 *.pyc
 /publish/
+/publish-timers/
 /hydrotronics-api-linux-arm64.tar.gz
 /hydrotronics-api-linux-arm64.tar.gz.sha256
+/hydrotronics-timers-linux-arm64.tar.gz
+/hydrotronics-timers-linux-arm64.tar.gz.sha256
