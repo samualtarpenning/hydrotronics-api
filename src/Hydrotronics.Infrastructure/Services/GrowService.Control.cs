@@ -622,7 +622,19 @@ public sealed partial class GrowService
                 };
                 var reason = plan.Reason;
                 var duration = desired ? Duration(decision, actuator, snapshot, now) : null;
-                var result = await gateway.SetRelayAsync(new DeviceEndpoint(device.Id, device.Role, device.Host, device.DeviceKey), actuator.RelayIndex, desired, duration, cancellationToken);
+                RelayCommandResult result;
+                try
+                {
+                    result = await gateway.SetRelayAsync(new DeviceEndpoint(device.Id, device.Role, device.Host, device.DeviceKey), actuator.RelayIndex, desired, duration, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "Relay command failed for {Device} actuator {Actuator}.", device.Name, actuator.Name);
+                    device.Status = DeviceStatus.Offline;
+                    device.UpdatedAt = now;
+                    result = new RelayCommandResult(false, desired, ex.Message);
+                }
+
                 db.Commands.Add(new ActuatorCommand
                 {
                     ActuatorId = actuator.Id,
@@ -763,7 +775,8 @@ public sealed partial class GrowService
             .Select(group => group.First())
             .ToList();
         var buckets = HourlyAggregator.Aggregate(samples);
-        var existing = await db.HourlyAggregates.Where(row => row.HourStart >= since).ToListAsync(cancellationToken);
+        var existingFrom = HourlyAggregator.FloorToHour(since);
+        var existing = await db.HourlyAggregates.Where(row => row.HourStart >= existingFrom).ToListAsync(cancellationToken);
         foreach (var bucket in buckets)
         {
             var row = existing.FirstOrDefault(item => item.DeviceId == bucket.DeviceId && item.Metric == bucket.Metric && item.HourStart == bucket.HourStart);

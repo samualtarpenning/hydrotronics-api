@@ -171,7 +171,7 @@ public sealed partial class GrowService(
             Id = Guid.NewGuid(),
             Name = request.Name.Trim(),
             Role = role,
-            Host = request.Host.Trim(),
+            Host = DeviceHost.Normalize(request.Host),
             MacAddress = request.Mac,
             FirmwareVersion = request.FirmwareVersion,
             CapabilitiesJson = JsonSerializer.Serialize(request.Capabilities ?? []),
@@ -197,7 +197,7 @@ public sealed partial class GrowService(
 
         if (!string.IsNullOrWhiteSpace(request.Host))
         {
-            device.Host = request.Host.Trim();
+            device.Host = DeviceHost.Normalize(request.Host);
         }
 
         if (request.FirmwareVersion is not null)
@@ -348,6 +348,7 @@ public sealed partial class GrowService(
         await db.SaveChangesAsync(cancellationToken);
         await EvaluateControlAsync(false, actuatorId, cancellationToken);
         await PublishTimersAsync(cancellationToken);
+        await ThrowIfRelayCommandFailedAsync(actuator, now, cancellationToken);
         return MapOverride(created, actuator.Name, now);
     }
 
@@ -690,9 +691,32 @@ public sealed partial class GrowService(
         }
     }
 
+    private async Task ThrowIfRelayCommandFailedAsync(Actuator actuator, DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        var command = await db.Commands
+            .Where(item => item.ActuatorId == actuator.Id && item.IssuedAt >= since)
+            .OrderByDescending(item => item.IssuedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (command is { Succeeded: false })
+        {
+            var device = await db.Devices.AsNoTracking().FirstOrDefaultAsync(item => item.Id == actuator.DeviceId, cancellationToken);
+            throw new BadGatewayException(SafeRelayDetail(actuator.Name, command.Error, device?.DeviceKey));
+        }
+    }
+
+    internal static string SafeRelayDetail(string actuatorName, string? error, string? deviceKey)
+    {
+        var detail = string.IsNullOrWhiteSpace(error) ? "Relay command failed." : error.Trim();
+        if (!string.IsNullOrWhiteSpace(deviceKey))
+        {
+            detail = detail.Replace(deviceKey, "[redacted]", StringComparison.Ordinal);
+        }
+
+        return $"Could not command {actuatorName}: {detail}";
+    }
+
     private static void AddCapabilities(Device device, IReadOnlyList<string>? capabilities)
     {
-        var relay = 0;
         foreach (var capability in capabilities ?? [])
         {
             if (SensorMetricParser.TryParse(capability, out var metric) && metric != SensorMetric.Vpd)
@@ -729,14 +753,15 @@ public sealed partial class GrowService(
                 continue;
             }
 
-            if (Enum.TryParse<ActuatorKind>(capability, ignoreCase: true, out var kind))
+            if (ActuatorCapabilities.TryParse(capability, out var kind)
+                && device.Actuators.All(actuator => actuator.Kind != kind))
             {
                 device.Actuators.Add(new Actuator
                 {
                     Id = Guid.NewGuid(),
                     Kind = kind,
                     Name = capability,
-                    RelayIndex = relay++,
+                    RelayIndex = ActuatorCapabilities.RelayIndex(kind),
                     MaxRunSeconds = kind == ActuatorKind.Pump ? 900 : null
                 });
             }
