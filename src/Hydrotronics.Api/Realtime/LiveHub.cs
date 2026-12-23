@@ -2,6 +2,7 @@ using Hydrotronics.Application.Contracts;
 using Hydrotronics.Application.Notifications;
 using Hydrotronics.Application.Status;
 using Hydrotronics.Application.Time;
+using Hydrotronics.Application.Updates;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Hydrotronics.Api.Realtime;
@@ -80,6 +81,15 @@ public sealed class SignalRLiveNotifier(IHubContext<LiveHub> hub, ILogger<Signal
 
     public Task CameraStillAsync(CameraStillDto still, CancellationToken cancellationToken)
         => SendAsync("CameraStillCaptured", still, cancellationToken);
+
+    public Task UpdateProgressAsync(UpdateProgressEventDto progress, CancellationToken cancellationToken)
+        => SendAsync("UpdateProgress", progress, cancellationToken);
+
+    public Task UpdateJobCompletedAsync(UpdateJobCompletedEventDto completed, CancellationToken cancellationToken)
+        => SendAsync("UpdateJobCompleted", completed, cancellationToken);
+
+    public Task UpdatesAvailableAsync(UpdatesAvailableEventDto available, CancellationToken cancellationToken)
+        => SendAsync("UpdatesAvailable", available, cancellationToken);
 
     private async Task SendAsync(string name, object payload, CancellationToken cancellationToken)
     {

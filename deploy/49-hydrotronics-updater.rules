@@ -1,0 +1,13 @@
+// Allow the hydro service user to start only hydrotronics-updater@upd-*.service.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.user == "hydro") {
+        var unit = action.lookup("unit");
+        var verb = action.lookup("verb");
+        if (verb == "start" &&
+            unit &&
+            /^hydrotronics-updater@upd-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}\.service$/.test(unit)) {
+            return polkit.Result.YES;
+        }
+    }
+});

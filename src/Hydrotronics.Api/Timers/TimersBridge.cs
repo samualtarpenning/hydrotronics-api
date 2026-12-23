@@ -72,7 +72,14 @@ public static class TimersBridge
     };
 
     private static bool IsTimersPath(PathString path)
-        => path.StartsWithSegments("/api/v2/timers") || path.StartsWithSegments("/api/v2/settings");
+    {
+        if (path.StartsWithSegments("/api/v2/settings/updates"))
+        {
+            return false;
+        }
+
+        return path.StartsWithSegments("/api/v2/timers") || path.StartsWithSegments("/api/v2/settings");
+    }
 
     private static async Task ForwardAsync(HttpContext context)
     {

@@ -3,15 +3,18 @@ using System.Text.Json.Serialization;
 using Hydrotronics.Api.Auth;
 using Hydrotronics.Api.Realtime;
 using Hydrotronics.Api.Timers;
+using Hydrotronics.Api.Updates;
 using Microsoft.AspNetCore.SignalR;
 using Hydrotronics.Application.Contracts;
 using Hydrotronics.Application.Exceptions;
+using Hydrotronics.Application.Updates;
 using Hydrotronics.Application.Notifications;
 using Hydrotronics.Infrastructure;
 using Hydrotronics.Infrastructure.Options;
 using Hydrotronics.Infrastructure.Persistence;
 using Hydrotronics.Infrastructure.Seed;
 using Hydrotronics.Infrastructure.Services;
+using Hydrotronics.Infrastructure.Updates;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -21,6 +24,7 @@ using Serilog;
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration));
 builder.Services.AddHydrotronics(builder.Configuration, builder.Environment.ContentRootPath);
+builder.Services.AddHydrotronicsUpdates(builder.Environment.ContentRootPath);
 builder.AddTimersBridge();
 builder.Services.AddSignalR(LiveHubTimeouts.Apply)
     .AddHubOptions<LiveHub>(options => LiveHubTimeouts.Apply(options))
@@ -78,6 +82,23 @@ await using (var scope = app.Services.CreateAsyncScope())
 app.UseExceptionHandler(handler => handler.Run(async context =>
 {
     var error = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+    if (error is UpdateProblemException update)
+    {
+        await Results.Problem(
+            type: UpdateCodes.ProblemType(update.Code),
+            title: UpdateCodes.Title(update.Code),
+            detail: update.Message,
+            statusCode: update.Status,
+            instance: context.Request.Path,
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = update.Code,
+                ["target"] = update.Target,
+                ["jobId"] = update.JobId
+            }).ExecuteAsync(context);
+        return;
+    }
+
     if (TimersBridge.IsTimersException(error))
     {
         await Hydrotronics.TimersService.Hosting.TimersExceptionHandling.WriteAsync(context, error!, app.Logger);
@@ -104,6 +125,7 @@ app.UseExceptionHandler(handler => handler.Run(async context =>
 }));
 app.UseMiddleware<Hydrotronics.TimersService.Hosting.TimersExceptionMiddleware>();
 app.UseMiddleware<ApiKeyMiddleware>();
+app.UseMiddleware<UpdatesSettingsMiddleware>();
 app.UseTimersBridge();
 if (app.Configuration.GetValue("Swagger:Enabled", true))
 {

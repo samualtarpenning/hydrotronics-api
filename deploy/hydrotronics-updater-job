@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Root helper for a single Updates job. Started as:
+#   systemctl start --no-block hydrotronics-updater@<jobId>.service
+# The API process dies when hydrotronics-update stops hydrotronics.service;
+# this helper runs outside that cgroup and writes the job file under
+# /var/lib/hydrotronics/updates/jobs/.
+set -euo pipefail
+
+JOB_ID="${1:-}"
+if [[ ! "${JOB_ID}" =~ ^upd-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$ ]]; then
+  echo "invalid job id: ${JOB_ID}" >&2
+  exit 2
+fi
+
+JOBS_DIR="${HYDROTRONICS_UPDATES_JOBS:-/var/lib/hydrotronics/updates/jobs}"
+JOB_FILE="${JOBS_DIR}/${JOB_ID}.json"
+UPDATE_BIN="${HYDROTRONICS_UPDATE_BIN:-/usr/local/bin/hydrotronics-update}"
+SERVICE_USER="${HYDROTRONICS_SERVICE_USER:-hydro}"
+
+if [[ ! -f "${JOB_FILE}" ]]; then
+  echo "job file not found: ${JOB_FILE}" >&2
+  exit 1
+fi
+
+python3 - "${JOB_FILE}" "${UPDATE_BIN}" "${SERVICE_USER}" <<'PY'
+import json, os, subprocess, sys, tempfile, datetime
+
+job_path, update_bin, service_user = sys.argv[1], sys.argv[2], sys.argv[3]
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+def write(job):
+    directory = os.path.dirname(job_path)
+    fd, tmp = tempfile.mkstemp(prefix=".job-", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(job, handle, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, job_path)
+        try:
+            import pwd
+            pw = pwd.getpwnam(service_user)
+            os.chown(job_path, pw.pw_uid, pw.pw_gid)
+        except Exception:
+            pass
+    except Exception:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+with open(job_path, encoding="utf-8") as handle:
+    job = json.load(handle)
+
+target = next((item for item in job.get("targets", []) if item.get("target") == "server-api"), None)
+if target is None:
+    print("job has no server-api target", file=sys.stderr)
+    sys.exit(1)
+
+tag = target.get("toVersion") or ""
+force = bool(job.get("force"))
+target["stage"] = "installing"
+target["message"] = "Running hydrotronics-update"
+target["startedUtc"] = target.get("startedUtc") or now()
+job["status"] = "running"
+job["helperStartedUtc"] = now()
+write(job)
+
+args = [update_bin]
+if tag:
+    args += ["--tag", tag]
+if force:
+    args.append("--force")
+
+proc = subprocess.run(args, capture_output=True, text=True)
+tail = ((proc.stdout or "") + (proc.stderr or ""))[-4000:]
+job["helperExitCode"] = proc.returncode
+job["helperOutputTail"] = tail
+target["stage"] = "health-check"
+target["message"] = "hydrotronics-update finished with exit " + str(proc.returncode)
+write(job)
+sys.exit(0 if proc.returncode == 0 else 1)
+PY

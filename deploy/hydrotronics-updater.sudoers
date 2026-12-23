@@ -1,0 +1,2 @@
+# Fallback when polkit is unavailable. hydro may only start the templated updater unit.
+hydro ALL=(root) NOPASSWD: /usr/bin/systemctl start --no-block hydrotronics-updater@upd-*
