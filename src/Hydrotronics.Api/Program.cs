@@ -65,6 +65,8 @@ await using (var scope = app.Services.CreateAsyncScope())
     await command.ExecuteNonQueryAsync();
     var hydro = scope.ServiceProvider.GetRequiredService<IOptions<HydrotronicsOptions>>().Value;
     await DatabaseSeeder.SeedAsync(db, hydro, DateTimeOffset.UtcNow, CancellationToken.None);
+    var repairLogger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Hydrotronics.DeviceDataRepair");
+    await DeviceDataRepair.RepairAsync(db, repairLogger, DateTimeOffset.UtcNow, CancellationToken.None);
     await scope.ServiceProvider.GetRequiredService<GrowService>().RehydrateAsync(CancellationToken.None);
 }
 await app.InitializeTimersBridgeAsync();
@@ -77,6 +79,7 @@ app.UseExceptionHandler(handler => handler.Run(async context =>
         NotFoundException => (StatusCodes.Status404NotFound, "Not found"),
         ConflictException => (StatusCodes.Status409Conflict, "Conflict"),
         AppValidationException => (StatusCodes.Status400BadRequest, "Invalid request"),
+        BadGatewayException => (StatusCodes.Status502BadGateway, "Device command failed"),
         _ when TimersBridge.IsTimersException(error) => TimersBridge.MapTimersException(error!),
         _ => (StatusCodes.Status500InternalServerError, "Server error")
     };
@@ -85,7 +88,10 @@ app.UseExceptionHandler(handler => handler.Run(async context =>
         app.Logger.LogError(error, "Unhandled request error.");
     }
 
-    await Results.Problem(title: title, detail: status == 500 ? "The request failed." : error?.Message, statusCode: status).ExecuteAsync(context);
+    var detail = status == StatusCodes.Status500InternalServerError
+        ? ServerErrorDetail(error)
+        : error?.Message;
+    await Results.Problem(title: title, detail: detail, statusCode: status).ExecuteAsync(context);
 }));
 app.UseMiddleware<ApiKeyMiddleware>();
 app.UseTimersBridge();
@@ -105,6 +111,17 @@ static void ConfigureJson(JsonSerializerOptions options)
 {
     options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
     options.Converters.Add(new UtcDateTimeOffsetConverter());
+}
+
+static string ServerErrorDetail(Exception? error)
+{
+    if (error is null)
+    {
+        return "The request failed.";
+    }
+
+    var message = string.IsNullOrWhiteSpace(error.Message) ? "The request failed." : error.Message.Trim();
+    return $"{error.GetType().Name}: {message}";
 }
 
 public partial class Program;

@@ -54,9 +54,9 @@ public sealed class Esp8266Client(HttpClient http) : IDeviceGateway
                 status.Relays ?? [],
                 null);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or NotSupportedException or UriFormatException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            if (cancellationToken.IsCancellationRequested && ex is TaskCanceledException)
+            if (cancellationToken.IsCancellationRequested && ex is OperationCanceledException)
             {
                 throw;
             }
@@ -72,9 +72,9 @@ public sealed class Esp8266Client(HttpClient http) : IDeviceGateway
             var payload = await GetAsync<GetDataPayload>(endpoint, "/getdata", cancellationToken);
             return new DevicePollResult(true, null, null, null, null, null, GetDataAdapter.ToReadings(payload), [], null);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or NotSupportedException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            if (cancellationToken.IsCancellationRequested && ex is TaskCanceledException)
+            if (cancellationToken.IsCancellationRequested && ex is OperationCanceledException)
             {
                 throw;
             }
@@ -121,9 +121,9 @@ public sealed class Esp8266Client(HttpClient http) : IDeviceGateway
             var reported = relays.FirstOrDefault(item => item.Index == relay);
             return new RelayCommandResult(true, reported?.On ?? on, null, relays);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            if (cancellationToken.IsCancellationRequested && ex is TaskCanceledException)
+            if (cancellationToken.IsCancellationRequested && ex is OperationCanceledException)
             {
                 throw;
             }
@@ -217,9 +217,10 @@ public sealed class Esp8266Client(HttpClient http) : IDeviceGateway
         return await http.SendAsync(request, cancellationToken);
     }
 
-    private static Uri Combine(string host, string path)
+    internal static Uri Combine(string host, string path)
     {
-        var baseUri = host.EndsWith('/') ? host : host + "/";
+        var normalized = DeviceHost.ForRequest(host);
+        var baseUri = normalized.EndsWith('/') ? normalized : normalized + "/";
         return new Uri(new Uri(baseUri), path.TrimStart('/'));
     }
 }
