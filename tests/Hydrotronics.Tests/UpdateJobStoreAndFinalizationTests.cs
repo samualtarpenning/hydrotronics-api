@@ -223,6 +223,11 @@ public class UpdateJobFinalizationTests
 
         var retry = await client.PostAsync($"/api/v2/updates/jobs/{job.JobId}/targets/server-api/retry?force=true", null);
         Assert.Equal(HttpStatusCode.Accepted, retry.StatusCode);
+        var retryAccepted = await retry.Content.ReadFromJsonAsync<UpdateInstallAcceptedDto>(Json);
+        Assert.NotNull(retryAccepted);
+        var retryJob = await WaitForTerminalJobAsync(client, retryAccepted!.JobId);
+        Assert.False(UpdateJobMachine.IsActiveJob(retryJob.Status));
+        Assert.NotNull(retryJob.FinishedUtc);
     }
 
     private static async Task<UpdateJobDto> WaitForTerminalJobAsync(HttpClient client, string jobId)

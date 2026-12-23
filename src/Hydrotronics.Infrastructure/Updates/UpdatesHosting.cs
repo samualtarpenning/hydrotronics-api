@@ -19,7 +19,7 @@ public sealed class UpdateStartupService(UpdateCoordinator coordinator, ILogger<
         }
     }
 
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task StopAsync(CancellationToken cancellationToken) => coordinator.StopAsync(cancellationToken);
 }
 
 public sealed class UpdateAutoCheckService(UpdateCoordinator coordinator, ILogger<UpdateAutoCheckService> logger) : BackgroundService
