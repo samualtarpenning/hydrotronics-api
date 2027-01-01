@@ -38,6 +38,9 @@ public sealed class HydrotronicsDbContext(DbContextOptions<HydrotronicsDbContext
     public DbSet<RssiSample> RssiSamples => Set<RssiSample>();
     public DbSet<RssiHourly> RssiHourly => Set<RssiHourly>();
     public DbSet<RelayWattage> RelayWattages => Set<RelayWattage>();
+    public DbSet<StageHistoryEntry> StageHistory => Set<StageHistoryEntry>();
+    public DbSet<DosingReportRecord> DosingRecords => Set<DosingReportRecord>();
+    public DbSet<HarvestRecord> Harvests => Set<HarvestRecord>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -337,6 +340,34 @@ public sealed class HydrotronicsDbContext(DbContextOptions<HydrotronicsDbContext
             entity.ToTable("RelayWattages");
             entity.HasKey(x => x.Actuator);
             entity.Property(x => x.Actuator).HasMaxLength(16);
+        });
+
+        modelBuilder.Entity<StageHistoryEntry>(entity =>
+        {
+            entity.ToTable("StageHistory");
+            entity.Property(x => x.Stage).HasMaxLength(32);
+            entity.Property(x => x.Note).HasMaxLength(2000);
+            entity.HasIndex(x => x.StartedAt);
+        });
+
+        modelBuilder.Entity<DosingReportRecord>(entity =>
+        {
+            entity.ToTable("DosingRecords");
+            entity.Property(x => x.Kind).HasMaxLength(32);
+            entity.Property(x => x.Source).HasMaxLength(16);
+            entity.Property(x => x.Note).HasMaxLength(2000);
+            entity.HasIndex(x => x.At);
+        });
+
+        modelBuilder.Entity<HarvestRecord>(entity =>
+        {
+            entity.ToTable("Harvests");
+            entity.Property(x => x.Date).HasConversion(
+                value => value.ToString("yyyy-MM-dd"),
+                value => DateOnly.Parse(value));
+            entity.Property(x => x.Grade).HasMaxLength(8);
+            entity.Property(x => x.Note).HasMaxLength(2000);
+            entity.HasIndex(x => x.Date);
         });
     }
 }

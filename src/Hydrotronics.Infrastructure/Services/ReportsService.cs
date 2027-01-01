@@ -8,13 +8,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hydrotronics.Infrastructure.Services;
 
-public sealed class ReportsService(HydrotronicsDbContext db, TimeProvider time)
+public sealed partial class ReportsService(HydrotronicsDbContext db, TimeProvider time)
 {
     public static readonly string[] WiredSources =
     [
         "actuatorCommands",
         "ruleHistory",
         "rssiHistory",
+        "stages",
+        "dosing",
+        "harvests",
         "mq135History",
         "relayWattage"
     ];
@@ -289,6 +292,9 @@ public sealed class ReportsService(HydrotronicsDbContext db, TimeProvider time)
             "rssiHistory" => await StampStatsAsync(db.RssiSamples.AsNoTracking().Select(row => row.At), since, cancellationToken),
             "mq135History" => await Mq135StatsAsync(since, cancellationToken),
             "relayWattage" => (null, null, await db.RelayWattages.CountAsync(row => row.Watts != null, cancellationToken)),
+            "stages" => await StampStatsAsync(db.StageHistory.AsNoTracking().Select(row => row.StartedAt), since, cancellationToken),
+            "dosing" => await StampStatsAsync(db.DosingRecords.AsNoTracking().Select(row => row.At), since, cancellationToken),
+            "harvests" => await HarvestStatsAsync(since, cancellationToken),
             _ => (null, null, 0)
         };
     }
@@ -324,6 +330,19 @@ public sealed class ReportsService(HydrotronicsDbContext db, TimeProvider time)
 
     private static DateTimeOffset? MaxStamp(DateTimeOffset? left, DateTimeOffset? right)
         => left is null ? right : right is null ? left : left > right ? left : right;
+
+    private async Task<(DateTimeOffset? Earliest, DateTimeOffset? Latest, int Count24h)> HarvestStatsAsync(DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        var dates = await db.Harvests.AsNoTracking().Select(row => row.Date).ToListAsync(cancellationToken);
+        if (dates.Count == 0)
+        {
+            return (null, null, 0);
+        }
+
+        var stamps = dates.Select(date => new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)).ToList();
+        var sinceDate = DateOnly.FromDateTime(since.UtcDateTime);
+        return (stamps.Min(), stamps.Max(), dates.Count(date => date >= sinceDate));
+    }
 
     private async Task<DateTimeOffset?> Mq135EarliestAsync(CancellationToken cancellationToken)
     {

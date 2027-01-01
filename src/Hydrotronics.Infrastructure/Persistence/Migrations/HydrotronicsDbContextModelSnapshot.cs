@@ -15,7 +15,7 @@ partial class HydrotronicsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101002622_ReportSourcesA";
+    public override string LastMigrationId => "20270101003001_ReportSourcesB";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -691,6 +691,51 @@ partial class HydrotronicsDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Doses");
             });
 
+        modelBuilder.Entity("Hydrotronics.Domain.DosingReportRecord", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<double>("AmountMl")
+                    .HasColumnType("REAL");
+
+                b.Property<DateTime>("At")
+                    .HasColumnType("TEXT");
+
+                b.Property<double?>("EcAfter")
+                    .HasColumnType("REAL");
+
+                b.Property<double?>("EcBefore")
+                    .HasColumnType("REAL");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
+
+                b.Property<double?>("PhAfter")
+                    .HasColumnType("REAL");
+
+                b.Property<double?>("PhBefore")
+                    .HasColumnType("REAL");
+
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("At");
+
+                b.ToTable("DosingRecords");
+            });
+
         modelBuilder.Entity("Hydrotronics.Domain.DosingState", b =>
             {
                 b.Property<int>("Id")
@@ -803,6 +848,37 @@ partial class HydrotronicsDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Stages");
+            });
+
+        modelBuilder.Entity("Hydrotronics.Domain.HarvestRecord", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("Count")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Date")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Grade")
+                    .HasMaxLength(8)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
+
+                b.Property<double>("WeightGrams")
+                    .HasColumnType("REAL");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Date");
+
+                b.ToTable("Harvests");
             });
 
         modelBuilder.Entity("Hydrotronics.Domain.HourlyAggregate", b =>
@@ -1471,6 +1547,34 @@ partial class HydrotronicsDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("ServerRuntime");
+            });
+
+        modelBuilder.Entity("Hydrotronics.Domain.StageHistoryEntry", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime?>("EndedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Stage")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("StartedAt")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("StartedAt");
+
+                b.ToTable("StageHistory");
             });
 
         modelBuilder.Entity("Hydrotronics.Domain.StateRevision", b =>

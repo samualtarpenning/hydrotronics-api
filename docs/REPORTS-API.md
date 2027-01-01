@@ -10,7 +10,7 @@ List routes share `from` and `to` (ISO-8601 UTC). The default window is the last
 
 ```json
 {
-  "reportSources": ["actuatorCommands", "ruleHistory", "rssiHistory", "mq135History", "relayWattage"],
+  "reportSources": ["actuatorCommands", "ruleHistory", "rssiHistory", "stages", "dosing", "harvests", "mq135History", "relayWattage"],
   "sources": [
     { "id": "actuatorCommands", "earliest": "2027-01-01T00:00:00.000Z", "latest": "2027-01-01T00:05:00.000Z", "count24h": 12 },
     { "id": "mq135History", "earliest": null, "latest": null, "count24h": 0 }
@@ -121,3 +121,81 @@ Each field is watts, nullable, and must be between 0 and 5000 when set. Values a
 ```
 
 Data starts when a value is first saved.
+
+## Stage history
+
+The stored grow stages are `propagation`, `vegetative`, `flowering`, and `fruiting`. History also accepts `dormant`, which has no profile. `PUT /api/stages/active` still changes the live profile and now closes the open history row. `POST /api/stages` does the same from Reports: it closes the open stage at `startedAt` and opens the new one. When the new key is a stored growth stage, that key also becomes the active stage. On first boot after this deploy the current active stage is seeded as an open row.
+
+`GET /api/stages/history?from&to&page&pageSize`
+
+`POST /api/stages` body `{ stage, startedAt, note }`
+
+```json
+{
+  "items": [
+    {
+      "id": 2,
+      "stage": "flowering",
+      "startedAt": "2027-01-01T00:00:00.000Z",
+      "endedAt": null,
+      "note": "buds"
+    }
+  ],
+  "total": 2,
+  "page": 1,
+  "pageSize": 100
+}
+```
+
+The seeded open row starts at deploy. Earlier stage changes were not recorded.
+
+## Dosing records
+
+`GET /api/dosing` is unchanged. Reports uses `GET` and `POST /api/dosing/records`. There is no auto-dosing state machine in this cut, and no code path delivers a dose, so POST stores `source` `manual`. If an auto-dosing path is added later, it must call the same recorder with `source` `auto`. `amountMl` must be greater than 0. Optional `phBefore` and `phAfter` must be 0–14.
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "ts": "2027-01-01T00:00:00.000Z",
+      "kind": "phDown",
+      "amountMl": 2.5,
+      "source": "manual",
+      "note": "manual"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "pageSize": 100
+}
+```
+
+Data starts at deploy.
+
+## Harvests
+
+`GET /api/harvests?from&to&page&pageSize`, `POST /api/harvests`, `PUT /api/harvests/{id}`, `DELETE /api/harvests/{id}`
+
+`date` is a calendar date `YYYY-MM-DD`. `weightGrams` is required and must be at least 0. `count` is optional and must be at least 0. `grade` is `A`, `B`, or `cull`.
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "date": "2027-01-01",
+      "weightGrams": 120.5,
+      "count": 8,
+      "grade": "A",
+      "note": "first"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "pageSize": 100
+}
+```
+
+Data starts when the first harvest is saved.
+

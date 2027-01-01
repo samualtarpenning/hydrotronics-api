@@ -37,6 +37,8 @@ The browser UI is not part of this service. Send `X-Api-Key` on `/api/*` except 
 | PUT | `/api/stages/{key}/setpoints` | Replace the listed bounds on that stored stage. Null clears that bound. Low must not exceed high, and critical low through critical high must stay in order. Sets `isCustomized` |
 | POST | `/api/stages/{key}/restore-defaults` | Copy numeric bounds back from the embedded file and clear `isCustomized` |
 | PUT | `/api/stages/active` | `{ stageKey, cultivarType }` |
+| GET | `/api/stages/history` | Paged grow-stage history for Reports. See [REPORTS-API.md](REPORTS-API.md) |
+| POST | `/api/stages` | Close the open stage and open `{ stage, startedAt, note }`. See [REPORTS-API.md](REPORTS-API.md) |
 | GET | `/api/alerts?activeOnly=true&status=active\|history&category&severity&sort=createdAt\|severity&page&pageSize` | Alert log. The body stays a JSON array. `X-Total-Count`, `X-Page`, and `X-Page-Size` carry the page. Default is page 1, 200 rows, newest first. Rows include `title`, `detail`, `note`, `parameterKey`, `unit`, `direction`, `targetText`, `stage`, and `durationSeconds`. `maintenance` is a severity and a category |
 | POST | `/api/alerts/acknowledge-all` | Acknowledge every active unacknowledged alert. Returns `{ acknowledged }` |
 | POST | `/api/alerts/{id}/acknowledge` | Mark one alert acknowledged |
@@ -63,6 +65,9 @@ The browser UI is not part of this service. Send `X-Api-Key` on `/api/*` except 
 | GET | `/api/system/restarts` | Restart log, newest first |
 | GET | `/api/nodes/{nodeId}/desired-state` | Desired outputs, latches, revision, and offline policy. `ETag` is the revision. `If-None-Match` returns 304 |
 | GET | `/api/dosing` | Dose counters, the restart lockout, and `calibrationPaused` / `calibrationPauseReason` / `calibrationPausedUtc`. No dose is delivered by this API |
+| GET, POST | `/api/dosing/records` | Manual dosing log for Reports. See [REPORTS-API.md](REPORTS-API.md) |
+| GET, POST | `/api/harvests` | Harvest log for Reports. See [REPORTS-API.md](REPORTS-API.md) |
+| PUT, DELETE | `/api/harvests/{id}` | Update or delete one harvest |
 | GET | `/api/camera/config` | Camera flags and stream URLs. Never returns username or password |
 | GET | `/api/camera/stream` | Authenticated reverse proxy of `Camera:UpstreamStreamUrl`. 503 JSON when the camera is unconfigured or offline |
 | GET | `/api/camera/stills?from&to&slot&limit` | Still metadata, oldest first. `imageUrl` is `/api/camera/stills/{id}/image` |

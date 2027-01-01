@@ -38,6 +38,9 @@ public static class ReportQuery
 public static class ReportSources
 {
     public static readonly string[] ActuatorTokens = ["lights", "pump", "fan", "exhaust"];
+    public static readonly string[] StageTokens = ["propagation", "vegetative", "flowering", "fruiting", "dormant"];
+    public static readonly string[] DoseKinds = ["nutrientA", "nutrientB", "phUp", "phDown", "other"];
+    public static readonly string[] HarvestGrades = ["A", "B", "cull"];
 
     public static string ActuatorToken(Domain.ActuatorKind kind) => kind switch
     {
