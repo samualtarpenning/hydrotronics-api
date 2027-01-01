@@ -15,7 +15,7 @@ partial class HydrotronicsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222205112_CameraStills";
+    public override string LastMigrationId => "20270101002622_ReportSourcesA";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -113,19 +113,37 @@ partial class HydrotronicsDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime>("IssuedAt")
                     .HasColumnType("TEXT");
 
+                b.Property<int?>("LatencyMs")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("Reason")
                     .IsRequired()
                     .HasMaxLength(500)
                     .HasColumnType("TEXT");
 
+                b.Property<string>("ReportSource")
+                    .HasMaxLength(16)
+                    .HasColumnType("TEXT");
+
                 b.Property<bool>("RequestedOn")
                     .HasColumnType("INTEGER");
+
+                b.Property<Guid?>("RuleId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RuleName")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("Source")
                     .HasColumnType("INTEGER");
 
                 b.Property<bool>("Succeeded")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("User")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -988,6 +1006,20 @@ partial class HydrotronicsDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Setpoints");
             });
 
+        modelBuilder.Entity("Hydrotronics.Domain.RelayWattage", b =>
+            {
+                b.Property<string>("Actuator")
+                    .HasMaxLength(16)
+                    .HasColumnType("TEXT");
+
+                b.Property<double?>("Watts")
+                    .HasColumnType("REAL");
+
+                b.HasKey("Actuator");
+
+                b.ToTable("RelayWattages");
+            });
+
         modelBuilder.Entity("Hydrotronics.Domain.RestartEvent", b =>
             {
                 b.Property<long>("Id")
@@ -1038,6 +1070,104 @@ partial class HydrotronicsDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("RecordedUtc");
 
                 b.ToTable("RestartEvents");
+            });
+
+        modelBuilder.Entity("Hydrotronics.Domain.RssiHourly", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<double>("AvgDbm")
+                    .HasColumnType("REAL");
+
+                b.Property<Guid>("DeviceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("HourStart")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("MaxDbm")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("MinDbm")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Samples")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DeviceId", "HourStart")
+                    .IsUnique();
+
+                b.ToTable("RssiHourly");
+            });
+
+        modelBuilder.Entity("Hydrotronics.Domain.RssiSample", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime>("At")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("DeviceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("RssiDbm")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DeviceId", "At");
+
+                b.ToTable("RssiSamples");
+            });
+
+        modelBuilder.Entity("Hydrotronics.Domain.RuleHistoryEntry", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Actuator")
+                    .HasMaxLength(16)
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("At")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Result")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("RuleId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RuleName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("At");
+
+                b.HasIndex("RuleId", "At");
+
+                b.ToTable("RuleHistory");
             });
 
         modelBuilder.Entity("Hydrotronics.Domain.SafetyInterlock", b =>

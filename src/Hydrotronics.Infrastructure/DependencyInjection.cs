@@ -82,6 +82,9 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(Math.Clamp(hostMetrics.TimeoutSeconds, 1, 5));
         });
         services.AddSingleton<NativeHostMetricsCollector>();
+        services.AddSingleton<ReportHistoryState>();
+        services.AddScoped<ReportRecorder>();
+        services.AddScoped<ReportsService>();
         services.AddScoped<GrowService>();
         services.AddSingleton<Hydrotronics.Application.Control.IV2TimerControlSource, Hydrotronics.Application.Control.NullV2TimerControlSource>();
         services.AddScoped<SystemStatusBuilder>();
@@ -94,6 +97,7 @@ public static class DependencyInjection
         services.AddHostedService<HostMetricsLoop>();
         services.AddHostedService<DiscoveryListener>();
         services.AddHostedService<CameraCaptureWorker>();
+        services.AddHostedService<ReportRetentionService>();
         return services;
     }
 

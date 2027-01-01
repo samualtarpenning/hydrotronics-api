@@ -34,6 +34,10 @@ public sealed class HydrotronicsDbContext(DbContextOptions<HydrotronicsDbContext
     public DbSet<DosingState> DosingStates => Set<DosingState>();
     public DbSet<StateRevision> StateRevisions => Set<StateRevision>();
     public DbSet<CameraStill> CameraStills => Set<CameraStill>();
+    public DbSet<RuleHistoryEntry> RuleHistory => Set<RuleHistoryEntry>();
+    public DbSet<RssiSample> RssiSamples => Set<RssiSample>();
+    public DbSet<RssiHourly> RssiHourly => Set<RssiHourly>();
+    public DbSet<RelayWattage> RelayWattages => Set<RelayWattage>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -93,6 +97,9 @@ public sealed class HydrotronicsDbContext(DbContextOptions<HydrotronicsDbContext
             entity.Property(x => x.Reason).HasMaxLength(500);
             entity.Property(x => x.Error).HasMaxLength(500);
             entity.HasIndex(x => new { x.ActuatorId, x.IssuedAt });
+            entity.Property(x => x.RuleName).HasMaxLength(200);
+            entity.Property(x => x.User).HasMaxLength(200);
+            entity.Property(x => x.ReportSource).HasMaxLength(16);
         });
 
         modelBuilder.Entity<ActuatorEvent>(entity =>
@@ -299,6 +306,37 @@ public sealed class HydrotronicsDbContext(DbContextOptions<HydrotronicsDbContext
             entity.Property(x => x.Notes).HasMaxLength(2000);
             entity.HasIndex(x => x.CapturedAtUtc);
             entity.HasIndex(x => new { x.Slot, x.CapturedAtUtc });
+        });
+
+        modelBuilder.Entity<RuleHistoryEntry>(entity =>
+        {
+            entity.ToTable("RuleHistory");
+            entity.Property(x => x.RuleName).HasMaxLength(200);
+            entity.Property(x => x.Action).HasMaxLength(16);
+            entity.Property(x => x.Result).HasMaxLength(16);
+            entity.Property(x => x.Reason).HasMaxLength(500);
+            entity.Property(x => x.Actuator).HasMaxLength(16);
+            entity.HasIndex(x => x.At);
+            entity.HasIndex(x => new { x.RuleId, x.At });
+        });
+
+        modelBuilder.Entity<RssiSample>(entity =>
+        {
+            entity.ToTable("RssiSamples");
+            entity.HasIndex(x => new { x.DeviceId, x.At });
+        });
+
+        modelBuilder.Entity<RssiHourly>(entity =>
+        {
+            entity.ToTable("RssiHourly");
+            entity.HasIndex(x => new { x.DeviceId, x.HourStart }).IsUnique();
+        });
+
+        modelBuilder.Entity<RelayWattage>(entity =>
+        {
+            entity.ToTable("RelayWattages");
+            entity.HasKey(x => x.Actuator);
+            entity.Property(x => x.Actuator).HasMaxLength(16);
         });
     }
 }

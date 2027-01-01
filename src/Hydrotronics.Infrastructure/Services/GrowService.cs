@@ -44,10 +44,12 @@ public sealed partial class GrowService(
     ISystemTimeService systemTime,
     AirQualitySmoothingService airQuality,
     ILogger<GrowService> logger,
-    IV2TimerControlSource v2Timers)
+    IV2TimerControlSource v2Timers,
+    ReportRecorder reports)
 {
     private readonly ILiveNotifier _live = new GuardingLiveNotifier(live, logger);
     private readonly IV2TimerControlSource _v2Timers = v2Timers;
+    private readonly ReportRecorder _reports = reports;
     private readonly HydrotronicsOptions _options = options.Value;
     private readonly LiveReadingStore _liveReadings = liveReadings;
     private readonly AirQualitySmoothingService _airQuality = airQuality;
@@ -243,6 +245,7 @@ public sealed partial class GrowService(
         var device = await FindDeviceAsync(id, cancellationToken);
         var now = time.GetUtcNow();
         ApplyPresence(device, payload.Firmware, payload.Mac, payload.UptimeSec, payload.Rssi, payload.Ip, now);
+        await _reports.RecordRssiAsync(device, payload.Rssi, now, cancellationToken);
         await ClearAlertAsync($"device:{device.Id}:offline", now, cancellationToken);
         List<Actuator> drifted = [];
         if (payload.Relays is { Count: > 0 })

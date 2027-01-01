@@ -104,6 +104,48 @@ public sealed class ActuatorCommand
     public bool Succeeded { get; set; }
     public string? Error { get; set; }
     public int? DurationSeconds { get; set; }
+    public Guid? RuleId { get; set; }
+    public string? RuleName { get; set; }
+    public string? User { get; set; }
+    public int? LatencyMs { get; set; }
+    public string? ReportSource { get; set; }
+}
+
+public sealed class RuleHistoryEntry
+{
+    public long Id { get; set; }
+    public DateTimeOffset At { get; set; }
+    public Guid RuleId { get; set; }
+    public string RuleName { get; set; } = "";
+    public string Action { get; set; } = "";
+    public string Result { get; set; } = "";
+    public string? Reason { get; set; }
+    public string? Actuator { get; set; }
+}
+
+public sealed class RssiSample
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    public DateTimeOffset At { get; set; }
+    public int RssiDbm { get; set; }
+}
+
+public sealed class RssiHourly
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    public DateTimeOffset HourStart { get; set; }
+    public int MinDbm { get; set; }
+    public int MaxDbm { get; set; }
+    public double AvgDbm { get; set; }
+    public int Samples { get; set; }
+}
+
+public sealed class RelayWattage
+{
+    public string Actuator { get; set; } = "";
+    public double? Watts { get; set; }
 }
 
 public sealed class ActuatorEvent
