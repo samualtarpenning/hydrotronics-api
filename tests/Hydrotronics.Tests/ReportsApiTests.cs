@@ -56,6 +56,7 @@ public class ReportsApiTests
         Assert.DoesNotContain("dosing", body.ReportSources);
         Assert.DoesNotContain("harvests", body.ReportSources);
         Assert.Contains(body.Sources, item => item.Id == "mq135History");
+        Assert.All(body.Sources, item => Assert.True(item.Count24h >= 0));
     }
 
     [Fact]
@@ -235,6 +236,9 @@ public class ReportsApiTests
     private sealed class SourceBody
     {
         public string Id { get; set; } = "";
+        public DateTimeOffset? Earliest { get; set; }
+        public DateTimeOffset? Latest { get; set; }
+        public int Count24h { get; set; }
     }
 
     private sealed class PageBody<T>

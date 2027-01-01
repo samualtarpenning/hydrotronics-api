@@ -4,6 +4,7 @@ using Hydrotronics.Application.Reports;
 using Hydrotronics.Domain;
 using Hydrotronics.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Hydrotronics.Infrastructure.Services;
 
@@ -13,7 +14,7 @@ public sealed class ReportHistoryState
     public ConcurrentDictionary<string, string> LastRuleOutcome { get; } = new();
 }
 
-public sealed class ReportRecorder(HydrotronicsDbContext db, ReportHistoryState state)
+public sealed class ReportRecorder(HydrotronicsDbContext db, ReportHistoryState state, ILogger<ReportRecorder> logger)
 {
     public static readonly TimeSpan RssiMinInterval = TimeSpan.FromMinutes(1);
     public const int RawRssiRetentionDays = 30;
@@ -21,35 +22,53 @@ public sealed class ReportRecorder(HydrotronicsDbContext db, ReportHistoryState 
 
     public async Task RecordRssiAsync(Device device, int? rssi, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        if (rssi is not int dbm)
+        try
         {
-            return;
-        }
+            if (rssi is not int dbm)
+            {
+                return;
+            }
 
-        if (state.LastRssiAt.TryGetValue(device.Id, out var last) && now - last < RssiMinInterval)
-        {
-            return;
-        }
+            if (state.LastRssiAt.TryGetValue(device.Id, out var last) && now - last < RssiMinInterval)
+            {
+                return;
+            }
 
-        var previous = await db.RssiSamples.AsNoTracking()
-            .Where(row => row.DeviceId == device.Id)
-            .OrderByDescending(row => row.At)
-            .Select(row => (DateTimeOffset?)row.At)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (previous is DateTimeOffset stored && now - stored < RssiMinInterval)
-        {
-            state.LastRssiAt[device.Id] = stored;
-            return;
+            db.RssiSamples.Add(new RssiSample
+            {
+                DeviceId = device.Id,
+                At = now,
+                RssiDbm = dbm
+            });
+            await UpsertHourlyAsync(device.Id, now, dbm, cancellationToken);
+            state.LastRssiAt[device.Id] = now;
         }
-
-        db.RssiSamples.Add(new RssiSample
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            DeviceId = device.Id,
-            At = now,
-            RssiDbm = dbm
-        });
-        await UpsertHourlyAsync(device.Id, now, dbm, cancellationToken);
-        state.LastRssiAt[device.Id] = now;
+            logger.LogWarning(ex, "RSSI recording failed for {Device}. Control continues.", device.Name);
+        }
+    }
+
+    public void RecordDeviceRelayReport(Actuator actuator, Guid deviceId, bool reportedOn, DateTimeOffset now)
+    {
+        try
+        {
+            db.Commands.Add(new ActuatorCommand
+            {
+                ActuatorId = actuator.Id,
+                DeviceId = deviceId,
+                RequestedOn = reportedOn,
+                Source = CommandSource.None,
+                Reason = "Device reported a relay state that differs from the last recorded state.",
+                IssuedAt = now,
+                Succeeded = true,
+                ReportSource = "system"
+            });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Device relay report recording failed for {Actuator}. Control continues.", actuator.Name);
+        }
     }
 
     public async Task RecordRuleAsync(
@@ -62,31 +81,39 @@ public sealed class ReportRecorder(HydrotronicsDbContext db, ReportHistoryState 
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        if (ruleId is not Guid id || id == Guid.Empty)
+        try
         {
-            return;
+            if (ruleId is not Guid id || id == Guid.Empty)
+            {
+                return;
+            }
+
+            var action = desiredOn ? "on" : "off";
+            var key = id.ToString("N") + ":" + actuator;
+            var stamp = result + ":" + action + ":" + (reason ?? "");
+            if (state.LastRuleOutcome.TryGetValue(key, out var previous) && previous == stamp)
+            {
+                return;
+            }
+
+            var name = string.IsNullOrWhiteSpace(ruleName) ? id.ToString() : ruleName.Trim();
+            db.RuleHistory.Add(new RuleHistoryEntry
+            {
+                At = now,
+                RuleId = id,
+                RuleName = name,
+                Action = action,
+                Result = result,
+                Reason = reason,
+                Actuator = actuator
+            });
+            state.LastRuleOutcome[key] = stamp;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Rule history recording failed. Control continues.");
         }
 
-        var name = string.IsNullOrWhiteSpace(ruleName) ? id.ToString() : ruleName.Trim();
-        var action = desiredOn ? "on" : "off";
-        var key = id.ToString("N") + ":" + actuator;
-        var stamp = result + ":" + action + ":" + (reason ?? "");
-        if (state.LastRuleOutcome.TryGetValue(key, out var previous) && previous == stamp)
-        {
-            return;
-        }
-
-        db.RuleHistory.Add(new RuleHistoryEntry
-        {
-            At = now,
-            RuleId = id,
-            RuleName = name,
-            Action = action,
-            Result = result,
-            Reason = reason,
-            Actuator = actuator
-        });
-        state.LastRuleOutcome[key] = stamp;
         await Task.CompletedTask;
         _ = cancellationToken;
     }

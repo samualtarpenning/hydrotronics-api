@@ -18,6 +18,8 @@ public sealed class CapabilitySourceDto
 {
     public string Id { get; set; } = "";
     public DateTimeOffset? Earliest { get; set; }
+    public DateTimeOffset? Latest { get; set; }
+    public int Count24h { get; set; }
 }
 
 public sealed class ActuatorCommandReportDto

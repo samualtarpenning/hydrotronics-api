@@ -12,19 +12,19 @@ List routes share `from` and `to` (ISO-8601 UTC). The default window is the last
 {
   "reportSources": ["actuatorCommands", "ruleHistory", "rssiHistory", "mq135History", "relayWattage"],
   "sources": [
-    { "id": "actuatorCommands", "earliest": "2027-01-01T00:00:00.000Z" },
-    { "id": "mq135History", "earliest": null }
+    { "id": "actuatorCommands", "earliest": "2027-01-01T00:00:00.000Z", "latest": "2027-01-01T00:05:00.000Z", "count24h": 12 },
+    { "id": "mq135History", "earliest": null, "latest": null, "count24h": 0 }
   ]
 }
 ```
 
-`earliest` is the first stored row for that source, or null when none exists yet. `mq135History` uses existing air-quality readings and hourly aggregates, which may predate this deploy.
+`earliest` and `latest` are the first and last stored timestamps for that source, or null when none exists yet. `count24h` is how many rows landed in the last 24 hours. `mq135History` uses existing air-quality readings and hourly aggregates, which may predate this deploy. On startup the server backfills hourly MQ135 rows from raw `airQuality` samples still inside the 48-hour window, then logs `Report sources recording`.
 
 ## Actuator commands
 
 `GET /api/actuators/commands?from&to&actuator=lights|pump|fan|exhaust&page&pageSize`
 
-Every relay command issued to an ESP8266 is stored, including failures. Safety interlocks and other automatic actions use `source` `system`. Optional extras: `deviceId`, `success`, `error`, `detail`.
+Every relay command issued to an ESP8266 is stored once, including the final failure after HTTP retries. Manual REST commands and overrides use `manual`. V2 timers, legacy schedules, and cycle timers use `timer`. Automation rules use `rule`. Safety interlocks, fail-safe, untrusted-clock safe-off, startup reassert, and a device-reported state that differs from the last recorded state use `system`. SignalR does not command relays; the kiosk and desktop use the REST routes. Optional extras: `deviceId`, `success`, `error`, `detail`.
 
 ```json
 {
@@ -55,7 +55,7 @@ Data starts at deploy, from the existing command path.
 
 `GET /api/v2/timers/rules/history?from&to&ruleId&page&pageSize`
 
-`result` is `fired`, `skipped`, or `failed`. A run blocked by a safety interlock or a manual override is `skipped` with a `reason`. This route stays on the main API when `TimersService:BaseUrl` points at the standalone timers process.
+`result` is `fired`, `skipped`, or `failed`. A run blocked by a safety interlock or a manual override is `skipped` with a `reason`. An automation rule whose condition is false is `skipped` with `condition false`. A row is written only when that decision changes, not on every control tick. This route stays on the main API when `TimersService:BaseUrl` points at the standalone timers process.
 
 ```json
 {
@@ -82,7 +82,7 @@ Data starts at deploy.
 
 `GET /api/devices/rssi-history?from&to&deviceId&resolution=raw|hourly&page&pageSize`
 
-Samples come from heartbeats and status polls, at most one raw row per device per minute. Raw rows are kept 30 days. Hourly rows are kept 1 year. Hourly `rssiDbm` is the average; `minDbm` and `maxDbm` are optional extras.
+Samples come from heartbeats and status polls, at most one raw row per device per minute. The ESP8266 field is `rssi` on `GET /api/status` and on `POST /api/devices/{id}/heartbeat`, which uses the same status object. Both checked-in sketches send `WiFi.RSSI()`. A board that only serves `GET /getdata` does not send RSSI; that firmware would need an `rssi` field on `/getdata`. The server does not invent a value. Raw rows are kept 30 days. Hourly rows are kept 1 year. Hourly `rssiDbm` is the average; `minDbm` and `maxDbm` are optional extras.
 
 ```json
 {

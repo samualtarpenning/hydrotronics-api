@@ -254,7 +254,7 @@ public sealed partial class GrowService(
             drifted = await ApplyReportedRelaysAsync(device, payload.Relays.Select(item => item.ToWire()).ToList(), now, cancellationToken);
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveControlAsync(cancellationToken);
         await _live.DeviceAsync(MapDevice(device), cancellationToken);
         foreach (var actuator in drifted)
         {
@@ -271,7 +271,7 @@ public sealed partial class GrowService(
         var now = time.GetUtcNow();
         ApplyPresence(device, device.FirmwareVersion, device.MacAddress, device.UptimeSeconds, device.WifiSignalDbm, device.ReportedIp, now);
         var ingested = await IngestAsync(device, readings ?? [], ReadingSource.Push, now, cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveControlAsync(cancellationToken);
         if (ingested.Changed.Count > 0)
         {
             await _live.ReadingsAsync(ingested.Changed.Select(MapReading).ToList(), cancellationToken);

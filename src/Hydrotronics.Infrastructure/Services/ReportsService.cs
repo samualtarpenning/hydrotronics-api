@@ -1,3 +1,4 @@
+using Hydrotronics.Application.Aggregation;
 using Hydrotronics.Application.Contracts;
 using Hydrotronics.Application.Exceptions;
 using Hydrotronics.Application.Reports;
@@ -23,10 +24,13 @@ public sealed class ReportsService(HydrotronicsDbContext db, TimeProvider time)
         var sources = new List<CapabilitySourceDto>();
         foreach (var id in WiredSources)
         {
+            var stats = await StatsAsync(id, cancellationToken);
             sources.Add(new CapabilitySourceDto
             {
                 Id = id,
-                Earliest = await EarliestAsync(id, cancellationToken)
+                Earliest = stats.Earliest,
+                Latest = stats.Latest,
+                Count24h = stats.Count24h
             });
         }
 
@@ -225,14 +229,101 @@ public sealed class ReportsService(HydrotronicsDbContext db, TimeProvider time)
         return await GetWattageAsync(cancellationToken);
     }
 
-    private async Task<DateTimeOffset?> EarliestAsync(string id, CancellationToken cancellationToken) => id switch
+    public async Task<string> CaptureSummaryAsync(CancellationToken cancellationToken)
     {
-        "actuatorCommands" => await db.Commands.AsNoTracking().OrderBy(row => row.IssuedAt).Select(row => (DateTimeOffset?)row.IssuedAt).FirstOrDefaultAsync(cancellationToken),
-        "ruleHistory" => await db.RuleHistory.AsNoTracking().OrderBy(row => row.At).Select(row => (DateTimeOffset?)row.At).FirstOrDefaultAsync(cancellationToken),
-        "rssiHistory" => await db.RssiSamples.AsNoTracking().OrderBy(row => row.At).Select(row => (DateTimeOffset?)row.At).FirstOrDefaultAsync(cancellationToken),
-        "mq135History" => await Mq135EarliestAsync(cancellationToken),
-        _ => null
-    };
+        var parts = new List<string>();
+        foreach (var id in WiredSources)
+        {
+            var stats = await StatsAsync(id, cancellationToken);
+            parts.Add($"{id} count24h={stats.Count24h}");
+        }
+
+        return "Report sources recording: " + string.Join(", ", parts);
+    }
+
+    public async Task<int> BackfillMq135HourlyAsync(CancellationToken cancellationToken)
+    {
+        var since = time.GetUtcNow().AddHours(-48);
+        var readings = await db.Readings.AsNoTracking()
+            .Where(row => row.Metric == SensorMetric.AirQuality && row.RecordedAt >= since)
+            .Select(row => new ReadingSample(row.DeviceId, row.Metric, row.Value, row.RecordedAt, row.Quality))
+            .ToListAsync(cancellationToken);
+        var buckets = HourlyAggregator.Aggregate(readings);
+        var written = 0;
+        foreach (var bucket in buckets)
+        {
+            var row = await db.HourlyAggregates.FirstOrDefaultAsync(
+                item => item.DeviceId == bucket.DeviceId && item.Metric == bucket.Metric && item.HourStart == bucket.HourStart,
+                cancellationToken);
+            if (row is null)
+            {
+                db.HourlyAggregates.Add(new HourlyAggregate
+                {
+                    DeviceId = bucket.DeviceId,
+                    Metric = bucket.Metric,
+                    HourStart = bucket.HourStart,
+                    Min = bucket.Min,
+                    Max = bucket.Max,
+                    Average = bucket.Average,
+                    SampleCount = bucket.SampleCount
+                });
+                written++;
+            }
+        }
+
+        if (written > 0)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return written;
+    }
+
+    private async Task<(DateTimeOffset? Earliest, DateTimeOffset? Latest, int Count24h)> StatsAsync(string id, CancellationToken cancellationToken)
+    {
+        var since = time.GetUtcNow().AddHours(-24);
+        return id switch
+        {
+            "actuatorCommands" => await StampStatsAsync(db.Commands.AsNoTracking().Select(row => row.IssuedAt), since, cancellationToken),
+            "ruleHistory" => await StampStatsAsync(db.RuleHistory.AsNoTracking().Select(row => row.At), since, cancellationToken),
+            "rssiHistory" => await StampStatsAsync(db.RssiSamples.AsNoTracking().Select(row => row.At), since, cancellationToken),
+            "mq135History" => await Mq135StatsAsync(since, cancellationToken),
+            "relayWattage" => (null, null, await db.RelayWattages.CountAsync(row => row.Watts != null, cancellationToken)),
+            _ => (null, null, 0)
+        };
+    }
+
+    private static async Task<(DateTimeOffset? Earliest, DateTimeOffset? Latest, int Count24h)> StampStatsAsync(
+        IQueryable<DateTimeOffset> stamps,
+        DateTimeOffset since,
+        CancellationToken cancellationToken)
+    {
+        var earliest = await stamps.OrderBy(row => row).Select(row => (DateTimeOffset?)row).FirstOrDefaultAsync(cancellationToken);
+        var latest = await stamps.OrderByDescending(row => row).Select(row => (DateTimeOffset?)row).FirstOrDefaultAsync(cancellationToken);
+        var count = await stamps.CountAsync(row => row >= since, cancellationToken);
+        return (earliest, latest, count);
+    }
+
+    private async Task<(DateTimeOffset? Earliest, DateTimeOffset? Latest, int Count24h)> Mq135StatsAsync(DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        var readings = db.Readings.AsNoTracking()
+            .Where(row => row.Metric == SensorMetric.AirQuality && row.Quality != ReadingQuality.SensorFault)
+            .Select(row => row.RecordedAt);
+        var hours = db.HourlyAggregates.AsNoTracking()
+            .Where(row => row.Metric == SensorMetric.AirQuality)
+            .Select(row => row.HourStart);
+        var readingStats = await StampStatsAsync(readings, since, cancellationToken);
+        var hourStats = await StampStatsAsync(hours, since, cancellationToken);
+        var earliest = MinStamp(readingStats.Earliest, hourStats.Earliest);
+        var latest = MaxStamp(readingStats.Latest, hourStats.Latest);
+        return (earliest, latest, readingStats.Count24h + hourStats.Count24h);
+    }
+
+    private static DateTimeOffset? MinStamp(DateTimeOffset? left, DateTimeOffset? right)
+        => left is null ? right : right is null ? left : left < right ? left : right;
+
+    private static DateTimeOffset? MaxStamp(DateTimeOffset? left, DateTimeOffset? right)
+        => left is null ? right : right is null ? left : left > right ? left : right;
 
     private async Task<DateTimeOffset?> Mq135EarliestAsync(CancellationToken cancellationToken)
     {

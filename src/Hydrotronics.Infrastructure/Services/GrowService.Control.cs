@@ -140,7 +140,7 @@ public sealed partial class GrowService
             drifted.AddRange(await ApplyReportedRelaysAsync(device, result.Relays, now, cancellationToken));
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveControlAsync(cancellationToken);
         // Broadcast only readings whose value or error state changed. The kiosk
         // then reloads GET /api/dashboard and GET /api/readings/current, which
         // both read the in-memory live store.
@@ -169,6 +169,7 @@ public sealed partial class GrowService
             if (actuator.IsOn != relay.On)
             {
                 db.ActuatorEvents.Add(new ActuatorEvent { ActuatorId = actuator.Id, IsOn = relay.On, Source = CommandSource.None, At = now });
+                _reports.RecordDeviceRelayReport(actuator, device.Id, relay.On, now);
                 actuator.IsOn = relay.On;
                 actuator.StateChangedAt = now;
                 actuator.TurnedOnAt = relay.On ? actuator.TurnedOnAt ?? now : null;
@@ -670,22 +671,29 @@ public sealed partial class GrowService
                 }
 
                 var latencyMs = (int)Math.Clamp(Stopwatch.GetElapsedTime(started).TotalMilliseconds, 0, int.MaxValue);
-                db.Commands.Add(new ActuatorCommand
+                try
                 {
-                    ActuatorId = actuator.Id,
-                    DeviceId = device.Id,
-                    RequestedOn = desired,
-                    Source = source,
-                    Reason = reason,
-                    IssuedAt = now,
-                    Succeeded = result.Success,
-                    Error = result.Error,
-                    DurationSeconds = duration,
-                    RuleId = rule.Id,
-                    RuleName = rule.Name,
-                    LatencyMs = latencyMs,
-                    ReportSource = ReportSources.CommandSourceToken(source)
-                });
+                    db.Commands.Add(new ActuatorCommand
+                    {
+                        ActuatorId = actuator.Id,
+                        DeviceId = device.Id,
+                        RequestedOn = desired,
+                        Source = source,
+                        Reason = reason,
+                        IssuedAt = now,
+                        Succeeded = result.Success,
+                        Error = result.Error,
+                        DurationSeconds = duration,
+                        RuleId = rule.Id,
+                        RuleName = rule.Name,
+                        LatencyMs = latencyMs,
+                        ReportSource = ReportSources.CommandSourceToken(source)
+                    });
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "Actuator command recording failed for {Actuator}. The relay command already went out.", actuator.Name);
+                }
                 await RecordRuleOutcomeAsync(rule, actuatorToken, decision, result.Success ? latchReason : result.Error ?? "Relay command failed.", issued: true, success: result.Success, now, cancellationToken);
                 if (result.Success)
                 {
@@ -743,7 +751,34 @@ public sealed partial class GrowService
             await NextSnapshotAsync(cancellationToken);
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveControlAsync(cancellationToken);
+    }
+
+    private async Task SaveControlAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Save failed after control. Dropping report rows and retrying actuator state.");
+            foreach (var entry in db.ChangeTracker.Entries().ToList())
+            {
+                if (entry.Entity is RuleHistoryEntry or RssiSample or RssiHourly)
+                {
+                    entry.State = EntityState.Detached;
+                }
+                else if (entry.Entity is ActuatorCommand command
+                    && command.ReportSource == "system"
+                    && command.Reason.StartsWith("Device reported", StringComparison.Ordinal))
+                {
+                    entry.State = EntityState.Detached;
+                }
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+        }
     }
 
     private async Task<bool> InterlockBlocksAsync(Actuator actuator, CancellationToken cancellationToken)
@@ -1677,6 +1712,26 @@ public sealed partial class GrowService
             return;
         }
 
+        try
+        {
+            await RecordRuleOutcomeCoreAsync(rule, actuator, decision, latchReason, issued, success, now, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Rule history recording failed. Control continues.");
+        }
+    }
+
+    private async Task RecordRuleOutcomeCoreAsync(
+        (Guid? Id, string? Name, bool? DesiredOn) rule,
+        string actuator,
+        ActuatorDecision decision,
+        string? latchReason,
+        bool issued,
+        bool success,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
         var desired = rule.DesiredOn ?? decision.DesiredOn ?? false;
         string result;
         string? reason = null;
@@ -1689,6 +1744,12 @@ public sealed partial class GrowService
         {
             result = "skipped";
             reason = latchReason ?? decision.Reason;
+        }
+        else if (decision.Source == CommandSource.Automation
+            && decision.Reason.Contains("none are asserting", StringComparison.Ordinal))
+        {
+            result = "skipped";
+            reason = "condition false";
         }
         else
         {
