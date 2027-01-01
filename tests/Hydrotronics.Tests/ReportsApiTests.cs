@@ -50,12 +50,10 @@ public class ReportsApiTests
         var body = await client.GetFromJsonAsync<CapabilitiesBody>("/api/capabilities", Json);
         Assert.NotNull(body);
         Assert.Equal(
-            ["actuatorCommands", "ruleHistory", "rssiHistory", "mq135History", "relayWattage"],
+            ["actuatorCommands", "ruleHistory", "rssiHistory", "stages", "dosing", "harvests", "mq135History", "relayWattage"],
             body!.ReportSources);
-        Assert.DoesNotContain("stages", body.ReportSources);
-        Assert.DoesNotContain("dosing", body.ReportSources);
-        Assert.DoesNotContain("harvests", body.ReportSources);
         Assert.Contains(body.Sources, item => item.Id == "mq135History");
+        Assert.Contains(body.Sources, item => item.Id == "stages");
         Assert.All(body.Sources, item => Assert.True(item.Count24h >= 0));
     }
 
@@ -218,6 +216,9 @@ public class ReportsApiTests
         Assert.True(paths.TryGetProperty("/api/v2/timers/rules/history", out _));
         Assert.True(paths.TryGetProperty("/api/devices/rssi-history", out _));
         Assert.True(paths.TryGetProperty("/api/settings/relay-wattage", out _));
+        Assert.True(paths.TryGetProperty("/api/stages/history", out _));
+        Assert.True(paths.TryGetProperty("/api/dosing/records", out _));
+        Assert.True(paths.TryGetProperty("/api/harvests", out _));
     }
 
     private static HttpClient Authed(ApiFactory factory)

@@ -73,6 +73,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     var repairLogger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Hydrotronics.DeviceDataRepair");
     await DeviceDataRepair.RepairAsync(db, repairLogger, DateTimeOffset.UtcNow, CancellationToken.None);
     var reports = scope.ServiceProvider.GetRequiredService<ReportsService>();
+    await reports.EnsureStageHistoryAsync(CancellationToken.None);
     var backfilled = await reports.BackfillMq135HourlyAsync(CancellationToken.None);
     var captureLogger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Hydrotronics.Reports");
     captureLogger.LogInformation("{Summary}. MQ135 hourly backfill wrote {Count} rows.", await reports.CaptureSummaryAsync(CancellationToken.None), backfilled);

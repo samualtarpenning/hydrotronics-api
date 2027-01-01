@@ -148,6 +148,39 @@ public sealed class RelayWattage
     public double? Watts { get; set; }
 }
 
+public sealed class StageHistoryEntry
+{
+    public long Id { get; set; }
+    public string Stage { get; set; } = "";
+    public DateTimeOffset StartedAt { get; set; }
+    public DateTimeOffset? EndedAt { get; set; }
+    public string? Note { get; set; }
+}
+
+public sealed class DosingReportRecord
+{
+    public long Id { get; set; }
+    public DateTimeOffset At { get; set; }
+    public string Kind { get; set; } = "";
+    public double AmountMl { get; set; }
+    public string Source { get; set; } = "manual";
+    public string? Note { get; set; }
+    public double? PhBefore { get; set; }
+    public double? PhAfter { get; set; }
+    public double? EcBefore { get; set; }
+    public double? EcAfter { get; set; }
+}
+
+public sealed class HarvestRecord
+{
+    public long Id { get; set; }
+    public DateOnly Date { get; set; }
+    public double WeightGrams { get; set; }
+    public int? Count { get; set; }
+    public string? Grade { get; set; }
+    public string? Note { get; set; }
+}
+
 public sealed class ActuatorEvent
 {
     public long Id { get; set; }

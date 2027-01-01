@@ -49,4 +49,55 @@ public sealed class ReportsController(ReportsService reports) : ControllerBase
     [HttpPut("/api/settings/relay-wattage")]
     public Task<RelayWattageDto> PutWattage(RelayWattageDto request, CancellationToken cancellationToken)
         => reports.PutWattageAsync(request, cancellationToken);
+
+    [HttpGet("/api/stages/history")]
+    public Task<ReportPageDto<StageHistoryDto>> StageHistory(
+        [FromQuery] DateTimeOffset? from,
+        [FromQuery] DateTimeOffset? to,
+        [FromQuery] int? page,
+        [FromQuery] int? pageSize,
+        CancellationToken cancellationToken)
+        => reports.StageHistoryAsync(from, to, page, pageSize, cancellationToken);
+
+    [HttpPost("/api/stages")]
+    public Task<StageHistoryDto> OpenStage(StageHistoryWriteRequest request, CancellationToken cancellationToken)
+        => reports.OpenStageAsync(request, cancellationToken);
+
+    [HttpGet("/api/dosing/records")]
+    public Task<ReportPageDto<DosingRecordDto>> DosingRecords(
+        [FromQuery] DateTimeOffset? from,
+        [FromQuery] DateTimeOffset? to,
+        [FromQuery] string? kind,
+        [FromQuery] int? page,
+        [FromQuery] int? pageSize,
+        CancellationToken cancellationToken)
+        => reports.DosingRecordsAsync(from, to, kind, page, pageSize, cancellationToken);
+
+    [HttpPost("/api/dosing/records")]
+    public Task<DosingRecordDto> AddDosingRecord(DosingRecordWriteRequest request, CancellationToken cancellationToken)
+        => reports.AddDosingRecordAsync(request, cancellationToken);
+
+    [HttpGet("/api/harvests")]
+    public Task<ReportPageDto<HarvestDto>> Harvests(
+        [FromQuery] DateTimeOffset? from,
+        [FromQuery] DateTimeOffset? to,
+        [FromQuery] int? page,
+        [FromQuery] int? pageSize,
+        CancellationToken cancellationToken)
+        => reports.HarvestsAsync(from, to, page, pageSize, cancellationToken);
+
+    [HttpPost("/api/harvests")]
+    public Task<HarvestDto> AddHarvest(HarvestWriteRequest request, CancellationToken cancellationToken)
+        => reports.AddHarvestAsync(request, cancellationToken);
+
+    [HttpPut("/api/harvests/{id:long}")]
+    public Task<HarvestDto> UpdateHarvest(long id, HarvestWriteRequest request, CancellationToken cancellationToken)
+        => reports.UpdateHarvestAsync(id, request, cancellationToken);
+
+    [HttpDelete("/api/harvests/{id:long}")]
+    public async Task<IActionResult> DeleteHarvest(long id, CancellationToken cancellationToken)
+    {
+        await reports.DeleteHarvestAsync(id, cancellationToken);
+        return NoContent();
+    }
 }

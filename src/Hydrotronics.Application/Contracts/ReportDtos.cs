@@ -65,3 +65,65 @@ public sealed class RelayWattageDto
     public double? Fan { get; set; }
     public double? Exhaust { get; set; }
 }
+
+public sealed class StageHistoryDto
+{
+    public long Id { get; set; }
+    public string Stage { get; set; } = "";
+    public DateTimeOffset StartedAt { get; set; }
+    public DateTimeOffset? EndedAt { get; set; }
+    public string? Note { get; set; }
+}
+
+public sealed class StageHistoryWriteRequest
+{
+    public string Stage { get; set; } = "";
+    public DateTimeOffset? StartedAt { get; set; }
+    public string? Note { get; set; }
+}
+
+public sealed class DosingRecordDto
+{
+    public long Id { get; set; }
+    public DateTimeOffset Ts { get; set; }
+    public string Kind { get; set; } = "";
+    public double AmountMl { get; set; }
+    public string Source { get; set; } = "";
+    public string? Note { get; set; }
+    public double? PhBefore { get; set; }
+    public double? PhAfter { get; set; }
+    public double? EcBefore { get; set; }
+    public double? EcAfter { get; set; }
+}
+
+public sealed class DosingRecordWriteRequest
+{
+    public DateTimeOffset? Ts { get; set; }
+    public DateTimeOffset? At { get; set; }
+    public string Kind { get; set; } = "";
+    public double AmountMl { get; set; }
+    public string? Note { get; set; }
+    public double? PhBefore { get; set; }
+    public double? PhAfter { get; set; }
+    public double? EcBefore { get; set; }
+    public double? EcAfter { get; set; }
+}
+
+public sealed class HarvestDto
+{
+    public long Id { get; set; }
+    public string Date { get; set; } = "";
+    public double WeightGrams { get; set; }
+    public int? Count { get; set; }
+    public string? Grade { get; set; }
+    public string? Note { get; set; }
+}
+
+public sealed class HarvestWriteRequest
+{
+    public string? Date { get; set; }
+    public double? WeightGrams { get; set; }
+    public int? Count { get; set; }
+    public string? Grade { get; set; }
+    public string? Note { get; set; }
+}

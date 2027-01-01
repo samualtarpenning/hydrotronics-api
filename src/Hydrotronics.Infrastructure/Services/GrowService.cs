@@ -45,11 +45,13 @@ public sealed partial class GrowService(
     AirQualitySmoothingService airQuality,
     ILogger<GrowService> logger,
     IV2TimerControlSource v2Timers,
-    ReportRecorder reports)
+    ReportRecorder reports,
+    ReportsService reportQueries)
 {
     private readonly ILiveNotifier _live = new GuardingLiveNotifier(live, logger);
     private readonly IV2TimerControlSource _v2Timers = v2Timers;
     private readonly ReportRecorder _reports = reports;
+    private readonly ReportsService _reportQueries = reportQueries;
     private readonly HydrotronicsOptions _options = options.Value;
     private readonly LiveReadingStore _liveReadings = liveReadings;
     private readonly AirQualitySmoothingService _airQuality = airQuality;
@@ -598,6 +600,7 @@ public sealed partial class GrowService(
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        await _reportQueries.RecordStageChangeAsync(stage.Key, time.GetUtcNow(), null, updateActive: false, cancellationToken);
         return await ActiveStageAsync(cancellationToken);
     }
 
