@@ -78,6 +78,11 @@ public static class TimersBridge
             return false;
         }
 
+        if (path.StartsWithSegments("/api/v2/timers/rules/history"))
+        {
+            return false;
+        }
+
         return path.StartsWithSegments("/api/v2/timers") || path.StartsWithSegments("/api/v2/settings");
     }
 

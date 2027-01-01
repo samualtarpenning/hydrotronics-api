@@ -7,6 +7,7 @@ The browser UI is not part of this service. Send `X-Api-Key` on `/api/*` except 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | Process and database health |
+| GET | `/api/capabilities` | Report sources the desktop Reports tab can query. See [REPORTS-API.md](REPORTS-API.md) |
 | GET | `/api/dashboard` | Stage, day/night, latest readings, parameters, actuators, active alerts, plus the Home fields below |
 | GET | `/api/metrics` | Sensor inventory. `installed` comes from sensor rows and is separate from `state` (`notInstalled`, `noData`, `offline`, `fault`, `ok`). Includes `dli`, which stays not installed |
 | GET | `/api/readings/current` | Latest live sample per sensor, plus derived VPD. Metric names are camelCase (`dissolvedOxygen`). Values come from the in-memory live store as soon as a poll or push arrives, including before the hourly SQLite write |
@@ -17,9 +18,11 @@ The browser UI is not part of this service. Send `X-Api-Key` on `/api/*` except 
 | GET | `/api/devices/{id}/health` | Last seen, RSSI, uptime, firmware |
 | POST | `/api/devices/{id}/heartbeat` | Device key. Updates presence. Optional `relays` array: `{ channel, on, remainingSec, reason, mismatch }`. A reported `on` that differs from stored state updates SQLite and broadcasts `ActuatorStateChanged`. `mismatch: true` raises an actuator alert |
 | POST | `/api/devices/{id}/readings` | Device key. Push samples into the live store. `air_quality` is metric `airQuality` with unit `counts`. `value: null` or a non-empty `error` (including `warming up` and `dht read failed`) records the failure and inserts no number. SQLite receives the live snapshot once per hour |
+| GET | `/api/devices/rssi-history` | Paged RSSI samples from heartbeats and polls. See [REPORTS-API.md](REPORTS-API.md) |
 | GET | `/api/devices/discovery` | Stub status |
 | POST | `/api/devices/discover` | Records a manual scan request |
 | GET | `/api/actuators` | Relay state, active timer, `mode` (`auto` or `manual`), `override`, `cycle`, `held`, and `heldReason` |
+| GET | `/api/actuators/commands` | Paged relay command log for Reports. See [REPORTS-API.md](REPORTS-API.md) |
 | GET | `/api/actuators/{id}/history?from&to` | On intervals for one actuator. `from` defaults to 24 hours ago |
 | POST | `/api/actuators/{id}/commands` | One-shot `{ on, durationSeconds, reason }`. Duration is 1 second to 24 hours. An on command is 409 while a safety latch is holding the pump |
 | POST, DELETE | `/api/actuators/{id}/override` | Manual override. Omit `durationSeconds` for 30 minutes, send `3600` for 1 hour, or `untilAuto: true` for no end time. A positive duration still has to be from 1 second to 24 hours. `DELETE` returns the output to Auto. An override does not hide alarms, and a safety latch still blocks a pump-on override |
@@ -50,6 +53,7 @@ The browser UI is not part of this service. Send `X-Api-Key` on `/api/*` except 
 | POST | `/api/calibration-wizard/session/skip` | Skip the optional high point. 409 on any other step |
 | POST | `/api/calibration-wizard/session/cancel` | Cancel the session and release the dosing pause |
 | POST | `/api/calibration-wizard/session/finish` | Finish from the last step and release the dosing pause |
+| GET, PUT | `/api/settings/relay-wattage` | Per-relay wattage in SQLite. See [REPORTS-API.md](REPORTS-API.md) |
 | GET | `/api/system/status` | The touchscreen snapshot. Includes `serverVersion` and `time`. Devices include `nodeId` |
 | GET | `/api/system/time` | Server UTC, timezone, offset, and NTP/manual source |
 | PUT | `/api/system/time` | Set timezone, switch to NTP, or set a manual UTC time. Broadcasts `TimeUpdated` and `SystemStatusUpdated` |
@@ -127,6 +131,7 @@ The development frontend key is `dev-frontend-key`.
 | DELETE | `/api/v2/timers/rules/{id}` | Delete a rule |
 | GET | `/api/v2/timers/preview?date=YYYY-MM-DD&deviceKind=` | 24-hour winning `intervals` plus full-day `segments` (`startSecond`, `endSecond`, `on`, `source`) |
 | GET | `/api/v2/timers/evaluate?atUtc=` | Desired state per device at one UTC instant. Higher `priority` wins |
+| GET | `/api/v2/timers/rules/history` | Rule fire, skip, and fail history for Reports. See [REPORTS-API.md](REPORTS-API.md) |
 | GET | `/api/v2/settings` | Unified snapshot: `camera`, `airQuality`, `timers`, `network`, `general`, `updates` |
 | PUT | `/api/v2/settings/{section}` | Partial section update with validation and `updatedAtUtc`. `updates` is a full replace; see [updates.md](updates.md) |
 | GET | `/api/v2/updates` | Updates inventory |

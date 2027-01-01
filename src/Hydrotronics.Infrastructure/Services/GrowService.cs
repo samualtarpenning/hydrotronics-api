@@ -44,10 +44,12 @@ public sealed partial class GrowService(
     ISystemTimeService systemTime,
     AirQualitySmoothingService airQuality,
     ILogger<GrowService> logger,
-    IV2TimerControlSource v2Timers)
+    IV2TimerControlSource v2Timers,
+    ReportRecorder reports)
 {
     private readonly ILiveNotifier _live = new GuardingLiveNotifier(live, logger);
     private readonly IV2TimerControlSource _v2Timers = v2Timers;
+    private readonly ReportRecorder _reports = reports;
     private readonly HydrotronicsOptions _options = options.Value;
     private readonly LiveReadingStore _liveReadings = liveReadings;
     private readonly AirQualitySmoothingService _airQuality = airQuality;
@@ -243,6 +245,7 @@ public sealed partial class GrowService(
         var device = await FindDeviceAsync(id, cancellationToken);
         var now = time.GetUtcNow();
         ApplyPresence(device, payload.Firmware, payload.Mac, payload.UptimeSec, payload.Rssi, payload.Ip, now);
+        await _reports.RecordRssiAsync(device, payload.Rssi, now, cancellationToken);
         await ClearAlertAsync($"device:{device.Id}:offline", now, cancellationToken);
         List<Actuator> drifted = [];
         if (payload.Relays is { Count: > 0 })
@@ -251,7 +254,7 @@ public sealed partial class GrowService(
             drifted = await ApplyReportedRelaysAsync(device, payload.Relays.Select(item => item.ToWire()).ToList(), now, cancellationToken);
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveControlAsync(cancellationToken);
         await _live.DeviceAsync(MapDevice(device), cancellationToken);
         foreach (var actuator in drifted)
         {
@@ -268,7 +271,7 @@ public sealed partial class GrowService(
         var now = time.GetUtcNow();
         ApplyPresence(device, device.FirmwareVersion, device.MacAddress, device.UptimeSeconds, device.WifiSignalDbm, device.ReportedIp, now);
         var ingested = await IngestAsync(device, readings ?? [], ReadingSource.Push, now, cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveControlAsync(cancellationToken);
         if (ingested.Changed.Count > 0)
         {
             await _live.ReadingsAsync(ingested.Changed.Select(MapReading).ToList(), cancellationToken);
